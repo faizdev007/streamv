@@ -32,6 +32,8 @@ model User {
   passwordHash String
   role         Role     @default(USER)
   avatarColor  String   @default("#d946ef")
+  avatarPath   String?
+  bio          String   @default("")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -40,6 +42,8 @@ model User {
   hostedParties  WatchParty[]
   uploadedVideos Video[]
   partyMessages  WatchPartyMessage[]
+  comments       Comment[]
+  commentLikes   CommentLike[]
 }
 
 model Series {
@@ -87,6 +91,7 @@ model Video {
   favorites    Favorite[]
   watchHistory WatchHistory[]
   watchParties WatchParty[]
+  comments     Comment[]
 
   @@index([type, status, isPublished])
   @@index([seriesId, seasonNumber, episodeNumber])
@@ -151,4 +156,35 @@ model WatchPartyMessage {
   user  User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([partyId, createdAt])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  videoId   String
+  userId    String
+  parentId  String?
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  video   Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent  Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies Comment[]     @relation("CommentReplies")
+  likes   CommentLike[]
+
+  @@index([videoId, createdAt])
+  @@index([parentId])
+}
+
+model CommentLike {
+  id        String   @id @default(cuid())
+  commentId String
+  userId    String
+  createdAt DateTime @default(now())
+
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
 }

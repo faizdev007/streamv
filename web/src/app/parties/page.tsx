@@ -42,7 +42,7 @@ export default function PartiesLobbyPage() {
             <Users className="h-3.5 w-3.5" />
             Group Watch Party
           </div>
-          <h1 className="text-3xl font-extrabold text-white">Watch Animations Together</h1>
+          <h1 className="text-3xl font-extrabold text-white">Watch Movies &amp; Series Together</h1>
           <p className="mt-2 text-sm text-zinc-300">
             Open any movie, short clip, or series episode and click{" "}
             <strong className="text-white">Watch Together</strong> to start a synced room with live

@@ -14,6 +14,7 @@ const auth_1 = require("../middleware/auth");
 const config_1 = require("../config");
 const transcoder_1 = require("../services/transcoder");
 const watchParty_1 = require("../services/watchParty");
+const redis_1 = require("../services/redis");
 const router = (0, express_1.Router)();
 const storage = multer_1.default.diskStorage({
     destination: (_req, file, cb) => {
@@ -428,6 +429,10 @@ router.delete("/videos/:id", async (req, res) => {
             if (fs_1.default.existsSync(hlsDir)) {
                 fs_1.default.rmSync(hlsDir, { recursive: true, force: true });
             }
+            const keyFile = path_1.default.join(config_1.storagePaths.keys, `${video.id}.key`);
+            if (fs_1.default.existsSync(keyFile)) {
+                fs_1.default.unlinkSync(keyFile);
+            }
             if (video.thumbnailPath) {
                 const thumbFile = path_1.default.join(config_1.storagePaths.thumbnails, path_1.default.basename(video.thumbnailPath));
                 if (fs_1.default.existsSync(thumbFile)) {
@@ -438,6 +443,7 @@ router.delete("/videos/:id", async (req, res) => {
         catch (cleanupErr) {
             console.warn("[Admin] File cleanup warning:", cleanupErr);
         }
+        await (0, redis_1.cacheDel)("featured_catalog");
         res.json({ ok: true });
     }
     catch (err) {

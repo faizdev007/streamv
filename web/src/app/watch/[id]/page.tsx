@@ -17,6 +17,7 @@ import {
 import { apiFetch, formatDuration, mediaUrl, Video } from "@/lib/api";
 import { HlsPlayer, HlsPlayerHandle } from "@/components/HlsPlayer";
 import { VideoCard } from "@/components/VideoCard";
+import { CommentSection } from "@/components/CommentSection";
 import { useAuth } from "@/components/AuthContext";
 
 interface VideoDetailResponse {
@@ -127,7 +128,7 @@ export default function WatchPage() {
         method: "POST",
         body: JSON.stringify({
           videoId,
-          name: `${user.username} watching ${data?.video.title || "Animation"}`,
+          name: `${user.username} watching ${data?.video.title || "Video"}`,
           allowGuestsControl: false,
         }),
       });
@@ -172,12 +173,13 @@ export default function WatchPage() {
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
       {/* Main Player + Info */}
       <div className="space-y-5 lg:col-span-2">
-        {video.status === "READY" && video.hlsMasterPath ? (
+        {video.status === "READY" && (video.signedStreamUrl || video.hlsMasterPath) ? (
           <HlsPlayer
             ref={playerRef}
-            src={mediaUrl(video.hlsMasterPath)}
+            src={mediaUrl(video.signedStreamUrl || video.hlsMasterPath)}
             poster={mediaUrl(video.thumbnailPath)}
             initialTime={initialTime}
+            watermarkText={user?.username}
             onProgress={(ct, dur) => saveProgress(ct, dur, false)}
             onEnded={() => saveProgress(video.durationSec, video.durationSec, true, true)}
           />
@@ -211,11 +213,6 @@ export default function WatchPage() {
                 </span>
                 <span>{formatDuration(video.durationSec)}</span>
                 {video.releaseYear && <span>{video.releaseYear}</span>}
-                {video.availableQualities.length > 0 && (
-                  <span className="rounded bg-zinc-800 px-2 py-0.5 font-semibold text-zinc-200">
-                    ABR: {video.availableQualities.join(" • ")}
-                  </span>
-                )}
               </div>
             </div>
 
@@ -265,7 +262,7 @@ export default function WatchPage() {
 
           {showShare && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/80 p-3.5 text-xs">
-              <span className="text-zinc-300">Share this animation with friends:</span>
+              <span className="text-zinc-300">Share this video with friends:</span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => copyShareLink(false)}
@@ -303,6 +300,8 @@ export default function WatchPage() {
               </div>
             )}
           </div>
+          {/* Comments Section */}
+          <CommentSection videoId={video.id} />
         </div>
       </div>
 

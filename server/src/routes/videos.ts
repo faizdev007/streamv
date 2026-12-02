@@ -2,6 +2,8 @@ import { Router } from "express";
 import { Prisma, TranscodeStatus, VideoType } from "@prisma/client";
 import { prisma } from "../prisma";
 import { optionalAuth } from "../middleware/auth";
+import { buildSignedMasterUrl } from "../services/streamSecurity";
+import { cacheGet, cacheSet } from "../services/redis";
 
 const router = Router();
 
@@ -12,40 +14,77 @@ router.get("/featured", optionalAuth, async (req, res) => {
       isPublished: true,
     };
 
-    const [latest, movies, shortClips, episodes, series] = await Promise.all([
-      prisma.video.findMany({
-        where: baseWhere,
-        orderBy: [{ views: "desc" }, { createdAt: "desc" }],
-        take: 12,
-        include: { series: { select: { id: true, title: true } } },
-      }),
-      prisma.video.findMany({
-        where: { ...baseWhere, type: VideoType.MOVIE },
-        orderBy: { createdAt: "desc" },
-        take: 12,
-      }),
-      prisma.video.findMany({
-        where: { ...baseWhere, type: VideoType.SHORT_CLIP },
-        orderBy: { createdAt: "desc" },
-        take: 12,
-      }),
-      prisma.video.findMany({
-        where: { ...baseWhere, type: VideoType.EPISODE },
-        orderBy: { createdAt: "desc" },
-        take: 12,
-        include: { series: { select: { id: true, title: true } } },
-      }),
-      prisma.series.findMany({
-        orderBy: { createdAt: "desc" },
-        include: {
-          episodes: {
-            where: baseWhere,
-            orderBy: [{ seasonNumber: "asc" }, { episodeNumber: "asc" }],
-            select: { id: true, title: true, thumbnailPath: true, durationSec: true, seasonNumber: true, episodeNumber: true },
+    type CatalogCache = {
+      hero: unknown;
+      trending: unknown[];
+      movies: unknown[];
+      shortClips: unknown[];
+      episodes: unknown[];
+      series: unknown[];
+      genres: string[];
+    };
+
+    let catalog = await cacheGet<CatalogCache>("featured_catalog");
+
+    if (!catalog) {
+      const [latest, movies, shortClips, episodes, series] = await Promise.all([
+        prisma.video.findMany({
+          where: baseWhere,
+          orderBy: [{ views: "desc" }, { createdAt: "desc" }],
+          take: 12,
+          include: { series: { select: { id: true, title: true } } },
+        }),
+        prisma.video.findMany({
+          where: { ...baseWhere, type: VideoType.MOVIE },
+          orderBy: { createdAt: "desc" },
+          take: 12,
+        }),
+        prisma.video.findMany({
+          where: { ...baseWhere, type: VideoType.SHORT_CLIP },
+          orderBy: { createdAt: "desc" },
+          take: 12,
+        }),
+        prisma.video.findMany({
+          where: { ...baseWhere, type: VideoType.EPISODE },
+          orderBy: { createdAt: "desc" },
+          take: 12,
+          include: { series: { select: { id: true, title: true } } },
+        }),
+        prisma.series.findMany({
+          orderBy: { createdAt: "desc" },
+          include: {
+            episodes: {
+              where: baseWhere,
+              orderBy: [{ seasonNumber: "asc" }, { episodeNumber: "asc" }],
+              select: {
+                id: true,
+                title: true,
+                thumbnailPath: true,
+                durationSec: true,
+                seasonNumber: true,
+                episodeNumber: true,
+              },
+            },
           },
-        },
-      }),
-    ]);
+        }),
+      ]);
+
+      const genreSet = new Set<string>();
+      for (const v of [...latest, ...movies, ...shortClips, ...episodes]) {
+        for (const g of v.genres) genreSet.add(g);
+      }
+
+      catalog = {
+        hero: latest[0] || null,
+        trending: latest,
+        movies,
+        shortClips,
+        episodes,
+        series: series.filter((s) => s.episodes.length > 0),
+        genres: Array.from(genreSet).sort(),
+      };
+      await cacheSet("featured_catalog", catalog, 30);
+    }
 
     let continueWatching: unknown[] = [];
     if (req.user) {
@@ -65,21 +104,9 @@ router.get("/featured", optionalAuth, async (req, res) => {
       continueWatching = history;
     }
 
-    // Collect distinct genres across ready videos
-    const genreSet = new Set<string>();
-    for (const v of [...latest, ...movies, ...shortClips, ...episodes]) {
-      for (const g of v.genres) genreSet.add(g);
-    }
-
     res.json({
-      hero: latest[0] || null,
-      trending: latest,
-      movies,
-      shortClips,
-      episodes,
-      series: series.filter((s) => s.episodes.length > 0),
+      ...catalog,
       continueWatching,
-      genres: Array.from(genreSet).sort(),
     });
   } catch (err) {
     console.error("[Videos] featured error:", err);
@@ -242,8 +269,12 @@ router.get("/:id", optionalAuth, async (req, res) => {
       include: { series: { select: { id: true, title: true } } },
     });
 
+    const { originalPath: _hidden, ...safeVideo } = video;
+    const signedStreamUrl =
+      video.status === TranscodeStatus.READY ? buildSignedMasterUrl(video.id, req) : null;
+
     res.json({
-      video,
+      video: { ...safeVideo, signedStreamUrl },
       isFavorited,
       watchHistory,
       related,

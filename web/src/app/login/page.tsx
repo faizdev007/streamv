@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Film, LogIn, UserPlus } from "lucide-react";
+import { LogIn, UserPlus } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 
 export default function LoginPage() {
@@ -36,11 +36,13 @@ export default function LoginPage() {
     <div className="mx-auto max-w-md py-10">
       <div className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-8 shadow-2xl">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-fuchsia-500 to-violet-600 text-white">
-            <Film className="h-6 w-6" />
-          </div>
+          <img
+            src="/logo.webp"
+            alt="QuorixStream"
+            className="mx-auto mb-4 h-16 w-auto object-contain brightness-110 contrast-110 drop-shadow-[0_0_14px_rgba(217,70,239,0.45)] sm:h-20"
+          />
           <h1 className="text-2xl font-bold text-white">
-            {mode === "login" ? "Sign in to StreamV" : "Create your StreamV account"}
+            {mode === "login" ? "Sign in to QuorixStream" : "Create your QuorixStream account"}
           </h1>
           <p className="mt-1 text-xs text-zinc-400">
             Save favorites, track watched episodes, and host Watch Parties with friends.
@@ -90,7 +92,7 @@ export default function LoginPage() {
                 minLength={2}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="AnimeLover"
+                placeholder="MovieFan99"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
               />
             </div>

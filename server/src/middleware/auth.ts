@@ -10,6 +10,8 @@ export interface AuthUser {
   username: string;
   role: Role;
   avatarColor: string;
+  avatarPath: string | null;
+  bio: string;
 }
 
 declare global {
@@ -42,7 +44,15 @@ export async function optionalAuth(req: Request, _res: Response, next: NextFunct
     const payload = jwt.verify(token, config.jwtSecret) as { userId: string };
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
-      select: { id: true, email: true, username: true, role: true, avatarColor: true },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        role: true,
+        avatarColor: true,
+        avatarPath: true,
+        bio: true,
+      },
     });
     if (user) {
       req.user = user;

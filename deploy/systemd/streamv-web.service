@@ -1,0 +1,15 @@
+[Unit]
+Description=StreamV Next.js Web Frontend
+After=network.target streamv-api.service
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/var/www/streamv/web
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npm run start -- -p 3000 -H 127.0.0.1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

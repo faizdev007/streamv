@@ -9,6 +9,7 @@ const client_1 = require("@prisma/client");
 const prisma_1 = require("../prisma");
 const auth_1 = require("../middleware/auth");
 const watchParty_1 = require("../services/watchParty");
+const streamSecurity_1 = require("../services/streamSecurity");
 const router = (0, express_1.Router)();
 function generateCode() {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -134,7 +135,14 @@ router.get("/:code", async (req, res) => {
                 episodeNumber: true,
             },
         });
-        res.json({ party, availableVideos });
+        const { originalPath: _hidden, ...safeVideo } = party.video;
+        const signedStreamUrl = party.video.status === client_1.TranscodeStatus.READY
+            ? (0, streamSecurity_1.buildSignedMasterUrl)(party.video.id, req)
+            : null;
+        res.json({
+            party: { ...party, video: { ...safeVideo, signedStreamUrl } },
+            availableVideos,
+        });
     }
     catch (err) {
         console.error("[Parties] detail error:", err);

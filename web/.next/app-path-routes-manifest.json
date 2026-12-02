@@ -1,11 +1,15 @@
 {
   "/_not-found/page": "/_not-found",
-  "/library/page": "/library",
-  "/page": "/",
-  "/login/page": "/login",
-  "/parties/page": "/parties",
-  "/party/[code]/page": "/party/[code]",
   "/admin/page": "/admin",
+  "/library/page": "/library",
+  "/login/page": "/login",
+  "/page": "/",
+  "/party/[code]/page": "/party/[code]",
+  "/parties/page": "/parties",
+  "/profile/page": "/profile",
   "/search/page": "/search",
-  "/watch/[id]/page": "/watch/[id]"
+  "/watch/[id]/page": "/watch/[id]",
+  "/about/page": "/about",
+  "/cookies/page": "/cookies",
+  "/terms/page": "/terms"
 }

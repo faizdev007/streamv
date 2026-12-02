@@ -121,7 +121,7 @@ function SearchContent() {
         </div>
       ) : videos.length === 0 ? (
         <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/30 py-16 text-center text-sm text-zinc-400">
-          No matching animation videos found.
+          No matching videos found.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">

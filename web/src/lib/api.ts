@@ -1,8 +1,18 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+// When NEXT_PUBLIC_API_URL is "" (same-origin behind Nginx/Caddy), keep "" so requests use relative /api and /media URLs.
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL !== undefined
+    ? process.env.NEXT_PUBLIC_API_URL
+    : "http://localhost:4000";
 
 export function mediaUrl(relPath?: string | null): string {
   if (!relPath) return "";
-  if (relPath.startsWith("http://") || relPath.startsWith("https://")) return relPath;
+  if (
+    relPath.startsWith("http://") ||
+    relPath.startsWith("https://") ||
+    relPath.startsWith("/avatars/")
+  ) {
+    return relPath;
+  }
   return `${API_URL}${relPath}`;
 }
 
@@ -24,6 +34,9 @@ export interface User {
   username: string;
   role: "USER" | "ADMIN";
   avatarColor: string;
+  avatarPath?: string | null;
+  bio?: string;
+  createdAt?: string;
 }
 
 export interface Video {
@@ -39,6 +52,7 @@ export interface Video {
   seasonNumber: number | null;
   episodeNumber: number | null;
   hlsMasterPath: string | null;
+  signedStreamUrl?: string | null;
   thumbnailPath: string | null;
   durationSec: number;
   sourceWidth: number | null;

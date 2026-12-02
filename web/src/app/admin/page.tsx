@@ -126,7 +126,7 @@ export default function AdminDashboardPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [type, setType] = useState<"MOVIE" | "SHORT_CLIP" | "EPISODE">("MOVIE");
-  const [genres, setGenres] = useState("Animation, Fantasy");
+  const [genres, setGenres] = useState("Action, Sci-Fi");
   const [tags, setTags] = useState("");
   const [releaseYear, setReleaseYear] = useState(String(new Date().getFullYear()));
   const [seriesId, setSeriesId] = useState("");
@@ -141,7 +141,7 @@ export default function AdminDashboardPage() {
   // Series Form State
   const [newSeriesTitle, setNewSeriesTitle] = useState("");
   const [newSeriesDesc, setNewSeriesDesc] = useState("");
-  const [newSeriesGenres, setNewSeriesGenres] = useState("Animation");
+  const [newSeriesGenres, setNewSeriesGenres] = useState("Drama, Sci-Fi");
   const [newSeriesYear, setNewSeriesYear] = useState(String(new Date().getFullYear()));
   const [creatingSeries, setCreatingSeries] = useState(false);
 
@@ -168,7 +168,7 @@ export default function AdminDashboardPage() {
     if (user?.role !== "ADMIN") return;
     loadAll();
 
-    const socket = io(API_URL, { withCredentials: true });
+    const socket = io(API_URL || undefined, { withCredentials: true });
     socket.on("transcode:update", (ev) => {
       setVideos((prev) =>
         prev.map((v) =>
@@ -557,7 +557,7 @@ export default function AdminDashboardPage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 {[
                   {
-                    label: "Animation Movies",
+                    label: "Movies",
                     count: stats.countsByType.movies,
                     color: "bg-fuchsia-500",
                   },
@@ -697,7 +697,7 @@ export default function AdminDashboardPage() {
             className="space-y-5 rounded-3xl border border-zinc-800 bg-zinc-900/60 p-6"
           >
             <div>
-              <h1 className="text-xl font-extrabold text-white">Upload Animation Video</h1>
+              <h1 className="text-xl font-extrabold text-white">Upload Video</h1>
               <p className="text-xs text-zinc-400">
                 FFmpeg automatically generates adaptive HLS bitrates (360p, 480p, 720p, 1080p) and a
                 thumbnail in the background.
@@ -736,7 +736,7 @@ export default function AdminDashboardPage() {
                     onChange={(e) => setType(e.target.value as "MOVIE" | "SHORT_CLIP" | "EPISODE")}
                     className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
                   >
-                    <option value="MOVIE">Animation Movie</option>
+                    <option value="MOVIE">Movie</option>
                     <option value="SHORT_CLIP">Short Clip</option>
                     <option value="EPISODE">Series Episode</option>
                   </select>
@@ -759,7 +759,7 @@ export default function AdminDashboardPage() {
                   rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Synopsis or notes about this animation..."
+                  placeholder="Synopsis or notes about this video..."
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
                 />
               </div>
@@ -784,7 +784,7 @@ export default function AdminDashboardPage() {
                   type="text"
                   value={tags}
                   onChange={(e) => setTags(e.target.value)}
-                  placeholder="3d, blender, anime"
+                  placeholder="action, hd, thriller, comedy"
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
                 />
               </div>

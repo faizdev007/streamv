@@ -33,7 +33,15 @@ async function optionalAuth(req, _res, next) {
         const payload = jsonwebtoken_1.default.verify(token, config_1.config.jwtSecret);
         const user = await prisma_1.prisma.user.findUnique({
             where: { id: payload.userId },
-            select: { id: true, email: true, username: true, role: true, avatarColor: true },
+            select: {
+                id: true,
+                email: true,
+                username: true,
+                role: true,
+                avatarColor: true,
+                avatarPath: true,
+                bio: true,
+            },
         });
         if (user) {
             req.user = user;

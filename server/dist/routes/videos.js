@@ -4,6 +4,8 @@ const express_1 = require("express");
 const client_1 = require("@prisma/client");
 const prisma_1 = require("../prisma");
 const auth_1 = require("../middleware/auth");
+const streamSecurity_1 = require("../services/streamSecurity");
+const redis_1 = require("../services/redis");
 const router = (0, express_1.Router)();
 router.get("/featured", auth_1.optionalAuth, async (req, res) => {
     try {
@@ -11,40 +13,65 @@ router.get("/featured", auth_1.optionalAuth, async (req, res) => {
             status: client_1.TranscodeStatus.READY,
             isPublished: true,
         };
-        const [latest, movies, shortClips, episodes, series] = await Promise.all([
-            prisma_1.prisma.video.findMany({
-                where: baseWhere,
-                orderBy: [{ views: "desc" }, { createdAt: "desc" }],
-                take: 12,
-                include: { series: { select: { id: true, title: true } } },
-            }),
-            prisma_1.prisma.video.findMany({
-                where: { ...baseWhere, type: client_1.VideoType.MOVIE },
-                orderBy: { createdAt: "desc" },
-                take: 12,
-            }),
-            prisma_1.prisma.video.findMany({
-                where: { ...baseWhere, type: client_1.VideoType.SHORT_CLIP },
-                orderBy: { createdAt: "desc" },
-                take: 12,
-            }),
-            prisma_1.prisma.video.findMany({
-                where: { ...baseWhere, type: client_1.VideoType.EPISODE },
-                orderBy: { createdAt: "desc" },
-                take: 12,
-                include: { series: { select: { id: true, title: true } } },
-            }),
-            prisma_1.prisma.series.findMany({
-                orderBy: { createdAt: "desc" },
-                include: {
-                    episodes: {
-                        where: baseWhere,
-                        orderBy: [{ seasonNumber: "asc" }, { episodeNumber: "asc" }],
-                        select: { id: true, title: true, thumbnailPath: true, durationSec: true, seasonNumber: true, episodeNumber: true },
+        let catalog = await (0, redis_1.cacheGet)("featured_catalog");
+        if (!catalog) {
+            const [latest, movies, shortClips, episodes, series] = await Promise.all([
+                prisma_1.prisma.video.findMany({
+                    where: baseWhere,
+                    orderBy: [{ views: "desc" }, { createdAt: "desc" }],
+                    take: 12,
+                    include: { series: { select: { id: true, title: true } } },
+                }),
+                prisma_1.prisma.video.findMany({
+                    where: { ...baseWhere, type: client_1.VideoType.MOVIE },
+                    orderBy: { createdAt: "desc" },
+                    take: 12,
+                }),
+                prisma_1.prisma.video.findMany({
+                    where: { ...baseWhere, type: client_1.VideoType.SHORT_CLIP },
+                    orderBy: { createdAt: "desc" },
+                    take: 12,
+                }),
+                prisma_1.prisma.video.findMany({
+                    where: { ...baseWhere, type: client_1.VideoType.EPISODE },
+                    orderBy: { createdAt: "desc" },
+                    take: 12,
+                    include: { series: { select: { id: true, title: true } } },
+                }),
+                prisma_1.prisma.series.findMany({
+                    orderBy: { createdAt: "desc" },
+                    include: {
+                        episodes: {
+                            where: baseWhere,
+                            orderBy: [{ seasonNumber: "asc" }, { episodeNumber: "asc" }],
+                            select: {
+                                id: true,
+                                title: true,
+                                thumbnailPath: true,
+                                durationSec: true,
+                                seasonNumber: true,
+                                episodeNumber: true,
+                            },
+                        },
                     },
-                },
-            }),
-        ]);
+                }),
+            ]);
+            const genreSet = new Set();
+            for (const v of [...latest, ...movies, ...shortClips, ...episodes]) {
+                for (const g of v.genres)
+                    genreSet.add(g);
+            }
+            catalog = {
+                hero: latest[0] || null,
+                trending: latest,
+                movies,
+                shortClips,
+                episodes,
+                series: series.filter((s) => s.episodes.length > 0),
+                genres: Array.from(genreSet).sort(),
+            };
+            await (0, redis_1.cacheSet)("featured_catalog", catalog, 30);
+        }
         let continueWatching = [];
         if (req.user) {
             const history = await prisma_1.prisma.watchHistory.findMany({
@@ -62,21 +89,9 @@ router.get("/featured", auth_1.optionalAuth, async (req, res) => {
             });
             continueWatching = history;
         }
-        // Collect distinct genres across ready videos
-        const genreSet = new Set();
-        for (const v of [...latest, ...movies, ...shortClips, ...episodes]) {
-            for (const g of v.genres)
-                genreSet.add(g);
-        }
         res.json({
-            hero: latest[0] || null,
-            trending: latest,
-            movies,
-            shortClips,
-            episodes,
-            series: series.filter((s) => s.episodes.length > 0),
+            ...catalog,
             continueWatching,
-            genres: Array.from(genreSet).sort(),
         });
     }
     catch (err) {
@@ -226,8 +241,10 @@ router.get("/:id", auth_1.optionalAuth, async (req, res) => {
             take: 8,
             include: { series: { select: { id: true, title: true } } },
         });
+        const { originalPath: _hidden, ...safeVideo } = video;
+        const signedStreamUrl = video.status === client_1.TranscodeStatus.READY ? (0, streamSecurity_1.buildSignedMasterUrl)(video.id, req) : null;
         res.json({
-            video,
+            video: { ...safeVideo, signedStreamUrl },
             isFavorited,
             watchHistory,
             related,

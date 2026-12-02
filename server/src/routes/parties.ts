@@ -4,6 +4,7 @@ import { TranscodeStatus } from "@prisma/client";
 import { prisma } from "../prisma";
 import { requireAuth } from "../middleware/auth";
 import { getActiveRoomCount } from "../services/watchParty";
+import { buildSignedMasterUrl } from "../services/streamSecurity";
 
 const router = Router();
 
@@ -141,7 +142,16 @@ router.get("/:code", async (req, res) => {
       },
     });
 
-    res.json({ party, availableVideos });
+    const { originalPath: _hidden, ...safeVideo } = party.video;
+    const signedStreamUrl =
+      party.video.status === TranscodeStatus.READY
+        ? buildSignedMasterUrl(party.video.id, req)
+        : null;
+
+    res.json({
+      party: { ...party, video: { ...safeVideo, signedStreamUrl } },
+      availableVideos,
+    });
   } catch (err) {
     console.error("[Parties] detail error:", err);
     res.status(500).json({ error: "Failed to load watch party" });

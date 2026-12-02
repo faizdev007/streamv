@@ -40,6 +40,7 @@ interface HlsPlayerProps {
   poster?: string;
   initialTime?: number;
   canControl?: boolean;
+  watermarkText?: string;
   onProgress?: (currentTime: number, duration: number) => void;
   onEnded?: () => void;
   onUserPlay?: (time: number) => void;
@@ -60,6 +61,7 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
     poster,
     initialTime = 0,
     canControl = true,
+    watermarkText,
     onProgress,
     onEnded,
     onUserPlay,
@@ -163,6 +165,9 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
         enableWorker: true,
         startLevel: -1, // Adaptive auto start
         capLevelToPlayerSize: true,
+        xhrSetup: (xhr) => {
+          xhr.withCredentials = true;
+        },
       });
       hlsRef.current = hls;
       hls.loadSource(src);
@@ -355,12 +360,16 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
       ref={containerRef}
       onMouseMove={revealControls}
       onMouseLeave={() => isPlaying && setShowControls(false)}
-      className="group relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-2xl ring-1 ring-zinc-800"
+      onContextMenu={(e) => e.preventDefault()}
+      className="group relative aspect-video w-full select-none overflow-hidden rounded-xl bg-black shadow-2xl ring-1 ring-zinc-800 sm:rounded-2xl"
     >
       <video
         ref={videoRef}
         poster={poster}
         playsInline
+        controlsList="nodownload noremoteplayback"
+        disablePictureInPicture
+        onContextMenu={(e) => e.preventDefault()}
         onClick={togglePlay}
         onPlay={() => {
           setIsPlaying(true);
@@ -393,13 +402,20 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
         className="h-full w-full cursor-pointer object-contain"
       />
 
+      {/* Subtle anti-rip watermark */}
+      {watermarkText && (
+        <div className="pointer-events-none absolute left-3 top-3 z-10 select-none text-[11px] font-semibold tracking-wide text-white/20">
+          QuorixStream • {watermarkText}
+        </div>
+      )}
+
       {/* Big center play button when paused */}
       {!isPlaying && canControl && (
         <button
           onClick={togglePlay}
-          className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-fuchsia-600/90 text-white shadow-2xl shadow-fuchsia-600/40 transition hover:scale-110 hover:bg-fuchsia-500"
+          className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-fuchsia-600/90 text-white shadow-2xl shadow-fuchsia-600/40 transition hover:scale-110 hover:bg-fuchsia-500 sm:h-16 sm:w-16"
         >
-          <Play className="ml-1 h-7 w-7 fill-current" />
+          <Play className="ml-0.5 h-5 w-5 fill-current sm:ml-1 sm:h-7 sm:w-7" />
         </button>
       )}
 
@@ -504,8 +520,8 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
           />
         </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center justify-between gap-1 sm:gap-2">
+          <div className="flex items-center gap-1 sm:gap-3">
             <button
               onClick={togglePlay}
               disabled={!canControl}
@@ -518,7 +534,7 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
             <button
               onClick={() => seekBy(-10)}
               disabled={!canControl}
-              className="rounded-lg p-1.5 text-zinc-200 transition hover:bg-white/10 disabled:opacity-40"
+              className="hidden rounded-lg p-1.5 text-zinc-200 transition hover:bg-white/10 disabled:opacity-40 sm:inline-flex"
               title="Back 10s"
             >
               <RotateCcw className="h-4 w-4" />
@@ -526,7 +542,7 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
             <button
               onClick={() => seekBy(10)}
               disabled={!canControl}
-              className="rounded-lg p-1.5 text-zinc-200 transition hover:bg-white/10 disabled:opacity-40"
+              className="hidden rounded-lg p-1.5 text-zinc-200 transition hover:bg-white/10 disabled:opacity-40 sm:inline-flex"
               title="Forward 10s"
             >
               <RotateCw className="h-4 w-4" />
@@ -554,28 +570,28 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
               />
             </div>
 
-            <span className="text-xs font-medium tabular-nums text-zinc-300">
+            <span className="text-[11px] font-medium tabular-nums text-zinc-300 sm:text-xs">
               {formatDuration(currentTime)} / {formatDuration(duration)}
             </span>
           </div>
 
-          <div className="relative flex items-center gap-2">
+          <div className="relative flex items-center gap-1 sm:gap-2">
             {!canControl && (
-              <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+              <span className="hidden rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-300 sm:inline">
                 Synced to Host
               </span>
             )}
 
             <button
               onClick={() => setShowSettings((s) => !s)}
-              className="flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
+              className="flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20 sm:px-2.5 sm:text-xs"
             >
               <Settings className="h-3.5 w-3.5" />
-              <span>{currentQualityLabel}</span>
+              <span className="max-w-[72px] truncate sm:max-w-none">{currentQualityLabel}</span>
             </button>
 
             {showSettings && (
-              <div className="absolute bottom-11 right-10 z-30 w-56 rounded-xl border border-zinc-700/80 bg-zinc-950/95 p-3 shadow-2xl backdrop-blur-md">
+              <div className="absolute bottom-11 right-0 z-30 w-48 rounded-xl border border-zinc-700/80 bg-zinc-950/95 p-3 shadow-2xl backdrop-blur-md sm:right-10 sm:w-56">
                 <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                   Adaptive Quality
                 </p>

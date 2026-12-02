@@ -88,7 +88,7 @@ export default function WatchPartyRoomPage() {
     if (!code) return;
 
     const token = typeof window !== "undefined" ? localStorage.getItem("streamv_token") : null;
-    const socket = io(API_URL, {
+    const socket = io(API_URL || undefined, {
       withCredentials: true,
       auth: { token },
     });
@@ -265,12 +265,13 @@ export default function WatchPartyRoomPage() {
         {/* Synced Video Player + Switcher */}
         <div className="space-y-4 lg:col-span-2">
           <div className="relative">
-            {party.video.hlsMasterPath && (
+            {(party.video.signedStreamUrl || party.video.hlsMasterPath) && (
               <HlsPlayer
                 ref={playerRef}
-                src={mediaUrl(party.video.hlsMasterPath)}
+                src={mediaUrl(party.video.signedStreamUrl || party.video.hlsMasterPath)}
                 poster={mediaUrl(party.video.thumbnailPath)}
                 canControl={canControl}
+                watermarkText={user?.username}
                 onUserPlay={(t) => socketRef.current?.emit("party:sync", { action: "play", currentTime: t })}
                 onUserPause={(t) => socketRef.current?.emit("party:sync", { action: "pause", currentTime: t })}
                 onUserSeek={(t) => socketRef.current?.emit("party:sync", { action: "seek", currentTime: t })}
@@ -332,7 +333,7 @@ export default function WatchPartyRoomPage() {
         </div>
 
         {/* Live Chat & Online Friends */}
-        <div className="flex h-[520px] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/60">
+        <div className="flex h-[400px] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/60 lg:h-[540px]">
           {/* Online Participants */}
           <div className="border-b border-zinc-800 p-3.5">
             <div className="mb-2 flex items-center justify-between">

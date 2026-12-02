@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { Server as SocketIOServer } from "socket.io";
@@ -291,6 +292,7 @@ function transcodeRendition(
   rendition: Rendition,
   hasAudio: boolean,
   durationSec: number,
+  keyInfoPath: string,
   onProgress: (ratio: number) => void
 ): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
@@ -343,6 +345,8 @@ function transcodeRendition(
       "vod",
       "-hls_flags",
       "independent_segments",
+      "-hls_key_info_file",
+      keyInfoPath,
       "-hls_segment_filename",
       segmentPattern,
       "-progress",
@@ -452,6 +456,18 @@ async function processVideo(videoId: string) {
     fs.rmSync(hlsVideoDir, { recursive: true, force: true });
     fs.mkdirSync(hlsVideoDir, { recursive: true });
 
+    // Generate per-video AES-128 encryption key so HLS segments cannot be stolen/played externally
+    fs.mkdirSync(storagePaths.keys, { recursive: true });
+    const keyPath = path.join(storagePaths.keys, `${videoId}.key`);
+    const keyInfoPath = path.join(storagePaths.keys, `${videoId}.keyinfo`);
+    fs.writeFileSync(keyPath, crypto.randomBytes(16));
+    const ivHex = crypto.randomBytes(16).toString("hex");
+    fs.writeFileSync(
+      keyInfoPath,
+      `/api/stream/${videoId}/key\n${keyPath}\n${ivHex}\n`,
+      "utf-8"
+    );
+
     const masterLines: string[] = ["#EXTM3U", "#EXT-X-VERSION:3"];
     const totalRungs = renditions.length;
     let lastReportedPct = 5;
@@ -466,6 +482,7 @@ async function processVideo(videoId: string) {
         rung,
         probe.hasAudio,
         probe.durationSec,
+        keyInfoPath,
         (ratio) => {
           const overall = Math.min(98, Math.round(5 + ((i + ratio) / totalRungs) * 93));
           if (overall >= lastReportedPct + 3 || overall === 98) {
@@ -494,6 +511,7 @@ async function processVideo(videoId: string) {
 
     const masterPath = path.join(hlsVideoDir, "master.m3u8");
     fs.writeFileSync(masterPath, masterLines.join("\n") + "\n", "utf-8");
+    try { fs.unlinkSync(keyInfoPath); } catch { /* ignore */ }
 
     try {
       await generatePreviewSprite(inputPath, hlsVideoDir, videoId, probe.durationSec);

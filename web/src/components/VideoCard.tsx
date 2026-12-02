@@ -98,7 +98,7 @@ export function VideoCard({ video, progressSec, completed }: VideoCardProps) {
         </h3>
         <div className="mt-1.5 flex items-center justify-between text-xs text-zinc-400">
           <span className="truncate">
-            {video.genres?.slice(0, 2).join(" • ") || "Animation"}
+            {video.genres?.slice(0, 2).join(" • ") || "Video"}
           </span>
           <span className="flex shrink-0 items-center gap-1">
             <Eye className="h-3 w-3" />

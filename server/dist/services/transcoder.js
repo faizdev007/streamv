@@ -10,6 +10,7 @@ exports.generatePreviewSprite = generatePreviewSprite;
 exports.triggerTranscodeWorker = triggerTranscodeWorker;
 exports.recoverPendingTranscodes = recoverPendingTranscodes;
 const child_process_1 = require("child_process");
+const crypto_1 = __importDefault(require("crypto"));
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const client_1 = require("@prisma/client");
@@ -248,7 +249,7 @@ function generatePreviewSprite(inputPath, hlsVideoDir, videoId, durationSec) {
         });
     });
 }
-function transcodeRendition(inputPath, outDir, rendition, hasAudio, durationSec, onProgress) {
+function transcodeRendition(inputPath, outDir, rendition, hasAudio, durationSec, keyInfoPath, onProgress) {
     return new Promise((resolve, reject) => {
         fs_1.default.mkdirSync(outDir, { recursive: true });
         const playlistPath = path_1.default.join(outDir, "index.m3u8");
@@ -288,7 +289,7 @@ function transcodeRendition(inputPath, outDir, rendition, hasAudio, durationSec,
         else {
             args.push("-an");
         }
-        args.push("-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod", "-hls_flags", "independent_segments", "-hls_segment_filename", segmentPattern, "-progress", "pipe:1", "-nostats", playlistPath);
+        args.push("-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod", "-hls_flags", "independent_segments", "-hls_key_info_file", keyInfoPath, "-hls_segment_filename", segmentPattern, "-progress", "pipe:1", "-nostats", playlistPath);
         const proc = (0, child_process_1.spawn)("ffmpeg", args);
         let stderr = "";
         let actualWidth = Math.round((rendition.height * 16) / 9);
@@ -381,13 +382,20 @@ async function processVideo(videoId) {
         const hlsVideoDir = path_1.default.join(config_1.storagePaths.hls, videoId);
         fs_1.default.rmSync(hlsVideoDir, { recursive: true, force: true });
         fs_1.default.mkdirSync(hlsVideoDir, { recursive: true });
+        // Generate per-video AES-128 encryption key so HLS segments cannot be stolen/played externally
+        fs_1.default.mkdirSync(config_1.storagePaths.keys, { recursive: true });
+        const keyPath = path_1.default.join(config_1.storagePaths.keys, `${videoId}.key`);
+        const keyInfoPath = path_1.default.join(config_1.storagePaths.keys, `${videoId}.keyinfo`);
+        fs_1.default.writeFileSync(keyPath, crypto_1.default.randomBytes(16));
+        const ivHex = crypto_1.default.randomBytes(16).toString("hex");
+        fs_1.default.writeFileSync(keyInfoPath, `/api/stream/${videoId}/key\n${keyPath}\n${ivHex}\n`, "utf-8");
         const masterLines = ["#EXTM3U", "#EXT-X-VERSION:3"];
         const totalRungs = renditions.length;
         let lastReportedPct = 5;
         for (let i = 0; i < totalRungs; i++) {
             const rung = renditions[i];
             const rungDir = path_1.default.join(hlsVideoDir, rung.label);
-            const dims = await transcodeRendition(inputPath, rungDir, rung, probe.hasAudio, probe.durationSec, (ratio) => {
+            const dims = await transcodeRendition(inputPath, rungDir, rung, probe.hasAudio, probe.durationSec, keyInfoPath, (ratio) => {
                 const overall = Math.min(98, Math.round(5 + ((i + ratio) / totalRungs) * 93));
                 if (overall >= lastReportedPct + 3 || overall === 98) {
                     lastReportedPct = overall;
@@ -410,6 +418,10 @@ async function processVideo(videoId) {
         }
         const masterPath = path_1.default.join(hlsVideoDir, "master.m3u8");
         fs_1.default.writeFileSync(masterPath, masterLines.join("\n") + "\n", "utf-8");
+        try {
+            fs_1.default.unlinkSync(keyInfoPath);
+        }
+        catch { /* ignore */ }
         try {
             await generatePreviewSprite(inputPath, hlsVideoDir, videoId, probe.durationSec);
         }

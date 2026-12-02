@@ -66,13 +66,8 @@ export default function HomePage() {
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-600/20 px-3 py-1 text-xs font-semibold text-fuchsia-300 ring-1 ring-fuchsia-500/40">
                 <Sparkles className="h-3 w-3" />
-                Featured Animation
+                Featured
               </span>
-              {hero.availableQualities.length > 0 && (
-                <span className="rounded-full bg-zinc-800/90 px-2.5 py-1 text-xs font-medium text-zinc-200">
-                  Adaptive HLS: {hero.availableQualities.join(" / ")}
-                </span>
-              )}
             </div>
             <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
               {hero.title}
@@ -105,10 +100,10 @@ export default function HomePage() {
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-fuchsia-600/20 text-fuchsia-400">
             <Film className="h-7 w-7" />
           </div>
-          <h1 className="text-2xl font-bold text-white">Welcome to StreamV</h1>
+          <h1 className="text-2xl font-bold text-white">Welcome to QuorixStream</h1>
           <p className="mx-auto mt-2 max-w-md text-sm text-zinc-400">
-            Your self-hosted adaptive-bitrate animation streaming platform is ready. Upload your first
-            animation movie or short clip from the Admin Dashboard!
+            Your streaming platform is ready. Upload your first movie, series episode, or short clip
+            from the Admin Dashboard!
           </p>
           <div className="mt-6 flex justify-center gap-3">
             <Link
@@ -165,13 +160,13 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* Animation Movies */}
+      {/* Movies */}
       {data && data.movies.length > 0 && (
         <section>
           <div className="mb-4 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-xl font-bold text-white">
               <Film className="h-5 w-5 text-fuchsia-400" />
-              Animation Movies
+              Movies
             </h2>
             <Link
               href="/search?type=MOVIE"
@@ -194,7 +189,7 @@ export default function HomePage() {
           <div className="mb-4 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-xl font-bold text-white">
               <Clapperboard className="h-5 w-5 text-cyan-400" />
-              Short Animation Clips
+              Short Clips
             </h2>
             <Link
               href="/search?type=SHORT_CLIP"

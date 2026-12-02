@@ -9,6 +9,7 @@ import { requireAdmin } from "../middleware/auth";
 import { storagePaths } from "../config";
 import { triggerTranscodeWorker } from "../services/transcoder";
 import { getActiveRoomCount } from "../services/watchParty";
+import { cacheDel } from "../services/redis";
 
 const router = Router();
 
@@ -463,6 +464,10 @@ router.delete("/videos/:id", async (req, res) => {
       if (fs.existsSync(hlsDir)) {
         fs.rmSync(hlsDir, { recursive: true, force: true });
       }
+      const keyFile = path.join(storagePaths.keys, `${video.id}.key`);
+      if (fs.existsSync(keyFile)) {
+        fs.unlinkSync(keyFile);
+      }
       if (video.thumbnailPath) {
         const thumbFile = path.join(storagePaths.thumbnails, path.basename(video.thumbnailPath));
         if (fs.existsSync(thumbFile)) {
@@ -473,6 +478,7 @@ router.delete("/videos/:id", async (req, res) => {
       console.warn("[Admin] File cleanup warning:", cleanupErr);
     }
 
+    await cacheDel("featured_catalog");
     res.json({ ok: true });
   } catch (err) {
     console.error("[Admin] delete video error:", err);

@@ -119,7 +119,7 @@ export function EditVideoModal({ video, seriesList, onClose, onSaved }: EditVide
                 onChange={(e) => setType(e.target.value as "MOVIE" | "SHORT_CLIP" | "EPISODE")}
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
               >
-                <option value="MOVIE">Animation Movie</option>
+                <option value="MOVIE">Movie</option>
                 <option value="SHORT_CLIP">Short Clip</option>
                 <option value="EPISODE">Series Episode</option>
               </select>
