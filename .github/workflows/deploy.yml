@@ -1,4 +1,4 @@
-name: QuorixStream Production Deployment
+name: QuorixStream Production
 
 on:
   push:
