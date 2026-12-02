@@ -1,0 +1,154 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum VideoType {
+  MOVIE
+  SHORT_CLIP
+  EPISODE
+}
+
+enum TranscodeStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String
+  role         Role     @default(USER)
+  avatarColor  String   @default("#d946ef")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  favorites      Favorite[]
+  watchHistory   WatchHistory[]
+  hostedParties  WatchParty[]
+  uploadedVideos Video[]
+  partyMessages  WatchPartyMessage[]
+}
+
+model Series {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  posterPath  String?
+  genres      String[] @default([])
+  releaseYear Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  episodes Video[]
+}
+
+model Video {
+  id                 String          @id @default(cuid())
+  title              String
+  description        String          @default("")
+  type               VideoType       @default(MOVIE)
+  genres             String[]        @default([])
+  tags               String[]        @default([])
+  releaseYear        Int?
+  seriesId           String?
+  series             Series?         @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  seasonNumber       Int?
+  episodeNumber      Int?
+  originalPath       String
+  hlsMasterPath      String?
+  thumbnailPath      String?
+  durationSec        Float           @default(0)
+  sourceWidth        Int?
+  sourceHeight       Int?
+  availableQualities String[]        @default([])
+  status             TranscodeStatus @default(QUEUED)
+  transcodeProgress  Int             @default(0)
+  transcodeError     String?
+  views              Int             @default(0)
+  isPublished        Boolean         @default(true)
+  uploadedById       String?
+  uploadedBy         User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  favorites    Favorite[]
+  watchHistory WatchHistory[]
+  watchParties WatchParty[]
+
+  @@index([type, status, isPublished])
+  @@index([seriesId, seasonNumber, episodeNumber])
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  videoId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@index([userId, createdAt])
+}
+
+model WatchHistory {
+  id            String   @id @default(cuid())
+  userId        String
+  videoId       String
+  progressSec   Float    @default(0)
+  durationSec   Float    @default(0)
+  completed     Boolean  @default(false)
+  lastWatchedAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@index([userId, lastWatchedAt])
+}
+
+model WatchParty {
+  id                 String   @id @default(cuid())
+  code               String   @unique
+  name               String
+  hostId             String
+  videoId            String
+  isActive           Boolean  @default(true)
+  allowGuestsControl Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  host     User                @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  video    Video               @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  messages WatchPartyMessage[]
+
+  @@index([code])
+}
+
+model WatchPartyMessage {
+  id        String   @id @default(cuid())
+  partyId   String
+  userId    String?
+  username  String
+  content   String
+  createdAt DateTime @default(now())
+
+  party WatchParty @relation(fields: [partyId], references: [id], onDelete: Cascade)
+  user  User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([partyId, createdAt])
+}
