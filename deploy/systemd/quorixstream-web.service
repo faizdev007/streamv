@@ -1,0 +1,15 @@
+[Unit]
+Description=QuorixStream Next.js Web Frontend
+After=network.target quorixstream-api.service
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/srv/websites/quorixstream/current/web
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npm run start -- -p 3000 -H 127.0.0.1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

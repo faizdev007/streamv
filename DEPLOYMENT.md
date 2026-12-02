@@ -106,3 +106,19 @@ Whenever you push changes to your server, simply run:
 ./deploy/deploy.sh
 ```
 It installs dependencies, syncs PostgreSQL schema changes, rebuilds `server` and `web`, and zero-downtime reloads PM2!
+
+---
+
+## 7. Automatic Git Deployment (GitHub Actions)
+
+This repository includes `.github/workflows/deploy.yml` and `deploy/setup-server.sh` for automatic CI/CD deployment on every push to `main`.
+
+1. On GitHub, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+   - `SERVER_HOST` — Your server's public IP or domain
+   - `SERVER_USER` — SSH username (e.g., `ubuntu` or `root`)
+   - `SERVER_SSH_KEY` — Private SSH key authorized on your server (`~/.ssh/authorized_keys`)
+   - `SERVER_PORT` *(optional)* — SSH port (defaults to `22`)
+   - `DEPLOY_PATH` *(optional)* — Target folder on your server (defaults to `/var/www/quorixstream`)
+2. Push to `main` (or trigger **Actions → Deploy QuorixStream to Server → Run workflow**).
+   - First, GitHub runs a clean build & type-check (`verify` job).
+   - Then it connects to your server, runs `deploy/setup-server.sh` (which checks Node.js 22, FFmpeg, PostgreSQL, Redis, Nginx, and PM2 and **only installs what is missing**), runs `deploy/deploy.sh`, reloads PM2, and verifies `/api/health`.

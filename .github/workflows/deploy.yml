@@ -1,0 +1,413 @@
+name: QuorixStream Production Deployment
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+    inputs:
+      sync_database:
+        description: 'Sync Prisma database schema (use for initial setup or approved schema changes)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quorixstream-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy QuorixStream Platform
+
+    runs-on:
+      - self-hosted
+      - Linux
+      - X64
+      - quorixstream-production
+
+    steps:
+
+      # 1. Checkout source code
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # 2. Verify server environment
+      - name: Check Server Environment
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking QuorixStream environment..."
+
+          echo "Deployment user: $(whoami)"
+
+          if [ "$(whoami)" != "faizalam" ]; then
+            echo "ERROR: Unexpected deployment user."
+            exit 1
+          fi
+
+          MISSING=()
+
+          for cmd in node npm ffmpeg ffprobe psql rsync curl; do
+            if command -v "$cmd" >/dev/null 2>&1; then
+              echo "[OK] $cmd: $(command -v "$cmd")"
+            else
+              echo "[MISSING] $cmd"
+              MISSING+=("$cmd")
+            fi
+          done
+
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "Missing dependencies: ${MISSING[*]}"
+            exit 1
+          fi
+
+          node --version
+          npm --version
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+          psql --version
+
+          echo "Checking PostgreSQL..."
+
+          pg_isready -h 127.0.0.1 -p 5432
+
+          echo "Checking Redis..."
+
+          if command -v redis-cli >/dev/null 2>&1; then
+            redis-cli ping
+          fi
+
+          echo "Checking deployment directories..."
+
+          BASE="/srv/websites/quorixstream"
+
+          mkdir -p "$BASE/releases"
+
+          test -d "$BASE/shared"
+          test -f "$BASE/shared/server.env"
+
+          echo "Environment checks passed."
+
+      # 3. Validate repository structure
+      - name: Validate Application Structure
+        run: |
+          set -euo pipefail
+
+          test -f server/package.json
+          test -f web/package.json
+
+          test -f server/prisma/schema.prisma
+
+          test -f server/src/index.ts
+
+          echo "Application structure verified."
+
+      # 4. Create release directory
+      - name: Create Release Directory
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 0002
+
+          BASE="/srv/websites/quorixstream"
+
+          RELEASE_ID="$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
+
+          RELEASE="$BASE/releases/$RELEASE_ID"
+
+          mkdir -p "$RELEASE"
+
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+
+          echo "Created release: $RELEASE"
+
+      # 5. Copy application files
+      - name: Copy Application Files
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
+        run: |
+          set -euo pipefail
+          umask 0002
+
+          rsync -a --delete \
+            --exclude='.git' \
+            --exclude='.env' \
+            --exclude='.env.local' \
+            --exclude='server/.env' \
+            --exclude='web/.env.local' \
+            --exclude='web/.env.production' \
+            --exclude='storage' \
+            --exclude='logs' \
+            --exclude='node_modules' \
+            --exclude='server/node_modules' \
+            --exclude='server/dist' \
+            --exclude='web/node_modules' \
+            --exclude='web/.next' \
+            ./ "$RELEASE/"
+
+          test -f "$RELEASE/server/package.json"
+          test -f "$RELEASE/web/package.json"
+
+      # 6. Configure shared environment and storage
+      - name: Configure Shared Files
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
+        run: |
+          set -euo pipefail
+          umask 0002
+
+          BASE="/srv/websites/quorixstream"
+
+          mkdir -p \
+            "$BASE/shared/storage/uploads" \
+            "$BASE/shared/storage/hls" \
+            "$BASE/shared/storage/thumbnails" \
+            "$BASE/shared/storage/keys" \
+            "$BASE/shared/logs"
+
+          if [ ! -f "$BASE/shared/server.env" ]; then
+            echo "ERROR: Production server.env is missing."
+            exit 1
+          fi
+
+          ln -sfn "$BASE/shared/server.env" \
+            "$RELEASE/server/.env"
+
+          ln -sfn "$BASE/shared/storage" \
+            "$RELEASE/storage"
+
+          ln -sfn "$BASE/shared/logs" \
+            "$RELEASE/logs"
+
+          if [ -f "$BASE/shared/web.env" ]; then
+            ln -sfn "$BASE/shared/web.env" \
+              "$RELEASE/web/.env.production"
+          else
+            echo 'NEXT_PUBLIC_API_URL="https://stream.quorix.co.in/api"' \
+              > "$RELEASE/web/.env.production"
+          fi
+
+          echo "Shared configuration completed."
+
+      # 7. Install backend dependencies and build
+      - name: Build Backend
+        working-directory: ${{ steps.release.outputs.release }}/server
+        run: |
+          set -euo pipefail
+          umask 0002
+
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+          npm run db:generate
+
+          npm run build
+
+          test -f dist/index.js
+
+          echo "Backend build successful."
+
+      # 8. Database schema synchronization
+      # Only runs when explicitly requested through workflow_dispatch.
+      - name: Sync PostgreSQL Database Schema
+        if: github.event_name == 'workflow_dispatch' && inputs.sync_database
+        working-directory: ${{ steps.release.outputs.release }}/server
+        run: |
+          set -euo pipefail
+
+          echo "Synchronizing Prisma schema..."
+
+          npm run db:push
+
+          echo "Database synchronization completed."
+
+      # 9. Build frontend
+      - name: Build Frontend
+        working-directory: ${{ steps.release.outputs.release }}/web
+        run: |
+          set -euo pipefail
+          umask 0002
+
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+          npm run build
+
+          test -f .next/BUILD_ID
+
+          echo "Frontend build successful."
+
+      # 10. Activate release and restart services
+      - name: Activate and Verify Production Release
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          BASE="/srv/websites/quorixstream"
+
+          CURRENT="$BASE/current"
+
+          TEMP_LINK="$BASE/current_tmp_$GITHUB_RUN_ID"
+
+          OLD_RELEASE=""
+
+          if [ -L "$CURRENT" ]; then
+            OLD_RELEASE="$(readlink -f "$CURRENT" || true)"
+          fi
+
+          echo "Previous release: ${OLD_RELEASE:-None}"
+          echo "New release: $RELEASE"
+
+          reload_services() {
+            sudo -n /usr/bin/systemctl restart quorixstream-api
+            sudo -n /usr/bin/systemctl restart quorixstream-web
+          }
+
+          # Activate new release atomically
+
+          ln -s "$RELEASE" "$TEMP_LINK"
+
+          mv -Tf "$TEMP_LINK" "$CURRENT"
+
+          echo "New release activated."
+
+          # Restart systemd services
+
+          reload_services
+
+          # Health checks
+
+          HEALTHY=false
+
+          for attempt in {1..15}; do
+
+            echo "Health check $attempt/15..."
+
+            API_STATUS=false
+            WEB_STATUS=false
+
+            if curl --fail --silent --max-time 10 \
+              http://127.0.0.1:4000/api/health >/dev/null; then
+              API_STATUS=true
+            fi
+
+            if curl --fail --silent --max-time 10 \
+              http://127.0.0.1:3000/ >/dev/null; then
+              WEB_STATUS=true
+            fi
+
+            if [ "$API_STATUS" = true ] && [ "$WEB_STATUS" = true ]; then
+              HEALTHY=true
+              break
+            fi
+
+            sleep 4
+
+          done
+
+          if [ "$HEALTHY" = true ]; then
+
+            echo "QuorixStream deployment successful."
+
+            curl --fail --silent \
+              http://127.0.0.1:4000/api/health
+
+            echo ""
+
+            exit 0
+          fi
+
+          echo "ERROR: Production health checks failed."
+
+          # Rollback to previous release
+
+          if [ -n "$OLD_RELEASE" ] && [ -d "$OLD_RELEASE" ]; then
+
+            echo "Rolling back to: $OLD_RELEASE"
+
+            ln -s "$OLD_RELEASE" "$TEMP_LINK"
+
+            mv -Tf "$TEMP_LINK" "$CURRENT"
+
+            reload_services
+
+            echo "Rollback completed."
+
+          else
+
+            echo "No previous release available."
+
+            echo "This was the first deployment."
+
+          fi
+
+          exit 1
+
+      # 11. Cleanup old releases
+      - name: Cleanup Old Releases
+        if: success()
+        run: |
+          set -euo pipefail
+
+          BASE="/srv/websites/quorixstream"
+
+          CURRENT="$(readlink -f "$BASE/current")"
+
+          mapfile -t RELEASES < <(
+            find "$BASE/releases" \
+              -mindepth 1 \
+              -maxdepth 1 \
+              -type d \
+              -printf '%T@ %p\n' |
+            sort -rn |
+            cut -d' ' -f2-
+          )
+
+          for index in "${!RELEASES[@]}"; do
+
+            if [ "$index" -ge 3 ]; then
+
+              OLD_RELEASE="${RELEASES[$index]}"
+
+              if [ "$OLD_RELEASE" != "$CURRENT" ] &&
+                 [[ "$OLD_RELEASE" == "$BASE/releases/"* ]]; then
+
+                echo "Removing old release: $OLD_RELEASE"
+
+                rm -rf -- "$OLD_RELEASE"
+
+              fi
+
+            fi
+
+          done
+
+          echo "Release cleanup completed."
+
+      # 12. Deployment summary
+      - name: Deployment Successful
+        if: success()
+        run: |
+          echo "======================================"
+          echo "QUORIXSTREAM DEPLOYMENT SUCCESSFUL"
+          echo "Commit: $GITHUB_SHA"
+          echo "Server: quorix-server"
+          echo "Runner: quorixstream-server"
+          echo "======================================"

@@ -1,0 +1,15 @@
+[Unit]
+Description=QuorixStream API & Watch Party Server
+After=network.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/srv/websites/quorixstream/current/server
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /srv/websites/quorixstream/current/server/dist/index.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
