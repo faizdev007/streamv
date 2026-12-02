@@ -28,7 +28,7 @@ jobs:
       - self-hosted
       - Linux
       - X64
-      - quorixstream-production
+      - quorixstream-server
 
     steps:
 
