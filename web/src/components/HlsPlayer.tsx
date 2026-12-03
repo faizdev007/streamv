@@ -12,7 +12,6 @@ import {
   Settings,
   RotateCcw,
   RotateCw,
-  Wifi,
 } from "lucide-react";
 import { formatDuration, mediaUrl } from "@/lib/api";
 
@@ -355,6 +354,20 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
         : "Auto"
       : levels.find((l) => l.index === selectedLevel)?.label || "Auto";
 
+  const handleVideoTap = () => {
+    setShowSettings(false);
+    if (!isPlaying) {
+      setShowControls(true);
+      return;
+    }
+    if (showControls) {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      setShowControls(false);
+    } else {
+      revealControls();
+    }
+  };
+
   return (
     <div
       ref={containerRef}
@@ -370,7 +383,7 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
         controlsList="nodownload noremoteplayback"
         disablePictureInPicture
         onContextMenu={(e) => e.preventDefault()}
-        onClick={togglePlay}
+        onClick={handleVideoTap}
         onPlay={() => {
           setIsPlaying(true);
           if (!suppressEventsRef.current) {
@@ -399,7 +412,7 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
           setIsPlaying(false);
           onEnded?.();
         }}
-        className="h-full w-full cursor-pointer object-contain"
+        className="h-full w-full object-contain"
       />
 
       {/* Subtle anti-rip watermark */}
@@ -409,25 +422,29 @@ export const HlsPlayer = forwardRef<HlsPlayerHandle, HlsPlayerProps>(function Hl
         </div>
       )}
 
-      {/* Big center play button when paused */}
-      {!isPlaying && canControl && (
+      {/* Center on-screen Play / Pause button (YouTube style — only clicking this or bottom Play/Pause toggles playback) */}
+      {canControl && (!isPlaying || showControls) && (
         <button
-          onClick={togglePlay}
-          className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-fuchsia-600/90 text-white shadow-2xl shadow-fuchsia-600/40 transition hover:scale-110 hover:bg-fuchsia-500 sm:h-16 sm:w-16"
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            togglePlay();
+            revealControls();
+          }}
+          aria-label={isPlaying ? "Pause video" : "Play video"}
+          className={`absolute left-1/2 top-1/2 z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-white shadow-2xl transition hover:scale-110 sm:h-16 sm:w-16 ${
+            isPlaying
+              ? "bg-black/65 ring-1 ring-white/25 backdrop-blur-sm hover:bg-black/80"
+              : "bg-fuchsia-600/90 shadow-fuchsia-600/40 hover:bg-fuchsia-500"
+          }`}
         >
-          <Play className="ml-0.5 h-5 w-5 fill-current sm:ml-1 sm:h-7 sm:w-7" />
+          {isPlaying ? (
+            <Pause className="h-5 w-5 fill-current sm:h-7 sm:w-7" />
+          ) : (
+            <Play className="ml-0.5 h-5 w-5 fill-current sm:ml-1 sm:h-7 sm:w-7" />
+          )}
         </button>
       )}
-
-      {/* Adaptive quality badge */}
-      <div
-        className={`pointer-events-none absolute right-4 top-4 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-xs font-semibold text-zinc-200 backdrop-blur-sm transition-opacity ${
-          showControls ? "opacity-100" : "opacity-0"
-        }`}
-      >
-        <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-        {currentQualityLabel}
-      </div>
 
       {/* Controls Overlay */}
       <div

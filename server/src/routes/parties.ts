@@ -2,7 +2,7 @@ import { Router } from "express";
 import crypto from "crypto";
 import { TranscodeStatus } from "@prisma/client";
 import { prisma } from "../prisma";
-import { requireAuth } from "../middleware/auth";
+import { optionalAuth, requireAuth } from "../middleware/auth";
 import { getActiveRoomCount } from "../services/watchParty";
 import { buildSignedMasterUrl } from "../services/streamSecurity";
 
@@ -91,9 +91,9 @@ router.get("/", async (_req, res) => {
   }
 });
 
-router.get("/:code", async (req, res) => {
+router.get("/:code", optionalAuth, async (req, res) => {
   try {
-    const code = req.params.code.toUpperCase().trim();
+    const code = String(req.params.code).toUpperCase().trim();
     const party = await prisma.watchParty.findUnique({
       where: { code },
       include: {
@@ -144,7 +144,7 @@ router.get("/:code", async (req, res) => {
 
     const { originalPath: _hidden, ...safeVideo } = party.video;
     const signedStreamUrl =
-      party.video.status === TranscodeStatus.READY
+      req.user && party.video.status === TranscodeStatus.READY
         ? buildSignedMasterUrl(party.video.id, req)
         : null;
 

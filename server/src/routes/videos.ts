@@ -271,7 +271,9 @@ router.get("/:id", optionalAuth, async (req, res) => {
 
     const { originalPath: _hidden, ...safeVideo } = video;
     const signedStreamUrl =
-      video.status === TranscodeStatus.READY ? buildSignedMasterUrl(video.id, req) : null;
+      req.user && video.status === TranscodeStatus.READY
+        ? buildSignedMasterUrl(video.id, req)
+        : null;
 
     res.json({
       video: { ...safeVideo, signedStreamUrl },

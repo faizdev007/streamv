@@ -31,7 +31,7 @@ export default function WatchPage() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const playerRef = useRef<HlsPlayerHandle>(null);
   const lastSavedRef = useRef<number>(0);
 
@@ -47,8 +47,16 @@ export default function WatchPage() {
   const videoId = params.id;
   const startParam = Number(searchParams.get("t")) || 0;
 
+  // Require signed-in account to watch videos — redirect guests to /login
   useEffect(() => {
-    if (!videoId) return;
+    if (!authLoading && !user && videoId) {
+      const nextUrl = `/watch/${videoId}${startParam > 0 ? `?t=${startParam}` : ""}`;
+      router.replace(`/login?next=${encodeURIComponent(nextUrl)}`);
+    }
+  }, [authLoading, user, videoId, startParam, router]);
+
+  useEffect(() => {
+    if (!videoId || authLoading || !user) return;
     setLoading(true);
     apiFetch<VideoDetailResponse>(`/api/videos/${videoId}`)
       .then((res) => {
@@ -59,7 +67,7 @@ export default function WatchPage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load video"))
       .finally(() => setLoading(false));
-  }, [videoId, user]);
+  }, [videoId, user, authLoading]);
 
   const saveProgress = useCallback(
     (currentTime: number, duration: number, force = false, explicitCompleted?: boolean) => {

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { io, Socket } from "socket.io-client";
 import {
   Users,
@@ -48,8 +48,9 @@ const REACTIONS = ["🔥", "😂", "❤️", "😮", "👏"];
 
 export default function WatchPartyRoomPage() {
   const params = useParams<{ code: string }>();
+  const router = useRouter();
   const code = (params.code || "").toUpperCase();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   const playerRef = useRef<HlsPlayerHandle>(null);
   const socketRef = useRef<Socket | null>(null);
@@ -80,9 +81,15 @@ export default function WatchPartyRoomPage() {
   };
 
   useEffect(() => {
-    if (!code) return;
+    if (!authLoading && !user && code) {
+      router.replace(`/login?next=${encodeURIComponent(`/party/${code}`)}`);
+    }
+  }, [authLoading, user, code, router]);
+
+  useEffect(() => {
+    if (!code || authLoading || !user) return;
     loadPartyMeta();
-  }, [code]);
+  }, [code, authLoading, user]);
 
   useEffect(() => {
     if (!code) return;

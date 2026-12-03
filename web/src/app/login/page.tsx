@@ -18,6 +18,9 @@ function LoginFormContent() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const rawNext = searchParams.get("next") || "";
+  const safeNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
+
   // Handle Google OAuth callback redirect (?oauth=success&token=... or ?oauth_error=...)
   useEffect(() => {
     const oauthStatus = searchParams.get("oauth");
@@ -26,8 +29,11 @@ function LoginFormContent() {
 
     if (oauthStatus === "success" && oauthToken) {
       localStorage.setItem("streamv_token", oauthToken);
+      const savedNext = sessionStorage.getItem("quorix_login_next") || "";
+      sessionStorage.removeItem("quorix_login_next");
+      const target = savedNext.startsWith("/") && !savedNext.startsWith("//") ? savedNext : "/";
       refreshUser().then(() => {
-        router.replace("/");
+        router.replace(target);
       });
       return;
     }
@@ -35,7 +41,7 @@ function LoginFormContent() {
     if (oauthError) {
       const messages: Record<string, string> = {
         google_not_configured:
-          "Google Sign-In is not configured on the server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in server/.env.",
+          "Google Sign-In is not configured on the server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.",
         invalid_state: "Google sign-in session expired. Please try again.",
         token_exchange_failed: "Google authentication failed. Please try again.",
         profile_fetch_failed: "Could not read your Google profile. Please try again.",
@@ -53,7 +59,7 @@ function LoginFormContent() {
         mode === "login"
           ? await login(email, password)
           : await register(email, username, password);
-      router.push(user.role === "ADMIN" ? "/admin" : "/");
+      router.push(safeNext || (user.role === "ADMIN" ? "/admin" : "/"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
     } finally {
@@ -62,6 +68,9 @@ function LoginFormContent() {
   };
 
   const handleGoogleLogin = () => {
+    if (safeNext) {
+      sessionStorage.setItem("quorix_login_next", safeNext);
+    }
     window.location.href = `${API_URL}/api/auth/google`;
   };
 
