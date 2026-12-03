@@ -222,7 +222,6 @@ jobs:
       # 8. Database schema synchronization
       # Only runs when explicitly requested through workflow_dispatch.
       - name: Sync PostgreSQL Database Schema
-        if: github.event_name == 'workflow_dispatch'
         working-directory: ${{ steps.release.outputs.release }}/server
         run: |
           set -euo pipefail
@@ -233,8 +232,7 @@ jobs:
 
           echo "Database synchronization completed."
 
-          npx prisma migrate deploy
-
+        
       # 9. Build frontend
       - name: Build Frontend
         working-directory: ${{ steps.release.outputs.release }}/web
