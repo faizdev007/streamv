@@ -124,9 +124,8 @@ function LoginFormContent() {
               setMode("login");
               setError("");
             }}
-            className={`rounded-lg py-2 text-xs font-semibold transition ${
-              mode === "login" ? "bg-fuchsia-600 text-white" : "text-zinc-400 hover:text-white"
-            }`}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${mode === "login" ? "bg-fuchsia-600 text-white" : "text-zinc-400 hover:text-white"
+              }`}
           >
             Sign In
           </button>
@@ -136,9 +135,8 @@ function LoginFormContent() {
               setMode("register");
               setError("");
             }}
-            className={`rounded-lg py-2 text-xs font-semibold transition ${
-              mode === "register" ? "bg-fuchsia-600 text-white" : "text-zinc-400 hover:text-white"
-            }`}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${mode === "register" ? "bg-fuchsia-600 text-white" : "text-zinc-400 hover:text-white"
+              }`}
           >
             Create Account
           </button>

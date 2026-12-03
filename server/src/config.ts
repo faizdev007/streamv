@@ -2,7 +2,13 @@ import path from "path";
 import fs from "fs";
 import dotenv from "dotenv";
 
-dotenv.config();
+// Load single root .env first, falling back to server/.env if present
+const rootEnv = path.resolve(__dirname, "../../.env");
+if (fs.existsSync(rootEnv)) {
+  dotenv.config({ path: rootEnv });
+} else {
+  dotenv.config();
+}
 
 export const config = {
   nodeEnv: process.env.NODE_ENV || "development",
