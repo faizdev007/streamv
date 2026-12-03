@@ -227,10 +227,12 @@ jobs:
           set -euo pipefail
 
           echo "Synchronizing Prisma schema..."
-
           npm run db:push
 
-          echo "Database synchronization completed."
+          echo "Running database seed..."
+          npm run db:seed
+
+          echo "Database synchronization and seeding completed."
 
         
       # 9. Build frontend
