@@ -19,6 +19,6 @@ A 100% free, open-source, self-hosted animation movies, series, and short clips 
 3. Open [http://localhost:3000](http://localhost:3000).
 
 ### Default Seeded Accounts
-- **Admin:** `admin@streamv.local` / `admin123`
-- **Viewer:** `viewer@streamv.local` / `viewer123`
+- **Admin:** `admin.stream@quorix.co.in` / `lifequorix007`
+- **Viewer:** `faiz@streamv.co.in` / `viewer123`
 # streamv

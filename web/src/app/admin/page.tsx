@@ -174,19 +174,19 @@ export default function AdminDashboardPage() {
         prev.map((v) =>
           v.id === ev.videoId
             ? {
-                ...v,
-                status: ev.status ?? v.status,
-                transcodeProgress: ev.transcodeProgress ?? v.transcodeProgress,
-                availableQualities: ev.availableQualities ?? v.availableQualities,
-                thumbnailPath: ev.thumbnailPath ?? v.thumbnailPath,
-                durationSec: ev.durationSec ?? v.durationSec,
-                transcodeError: ev.transcodeError ?? null,
-              }
+              ...v,
+              status: ev.status ?? v.status,
+              transcodeProgress: ev.transcodeProgress ?? v.transcodeProgress,
+              availableQualities: ev.availableQualities ?? v.availableQualities,
+              thumbnailPath: ev.thumbnailPath ?? v.thumbnailPath,
+              durationSec: ev.durationSec ?? v.durationSec,
+              transcodeError: ev.transcodeError ?? null,
+            }
             : v
         )
       );
       if (ev.status === "READY" || ev.status === "FAILED") {
-        apiFetch<AdminStats>("/api/admin/stats").then(setStats).catch(() => {});
+        apiFetch<AdminStats>("/api/admin/stats").then(setStats).catch(() => { });
       }
     });
 
@@ -327,7 +327,7 @@ export default function AdminDashboardPage() {
         body: JSON.stringify({ role: nextRole }),
       });
       setUsersList((prev) => prev.map((item) => (item.id === u.id ? res.user : item)));
-      apiFetch<AdminStats>("/api/admin/stats").then(setStats).catch(() => {});
+      apiFetch<AdminStats>("/api/admin/stats").then(setStats).catch(() => { });
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to update role");
     }
@@ -356,8 +356,7 @@ export default function AdminDashboardPage() {
       <div className="mx-auto max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/60 p-10 text-center">
         <h1 className="text-xl font-bold text-white">Admin Access Required</h1>
         <p className="mt-2 text-sm text-zinc-400">
-          Sign in with your Admin account (<code>admin@streamv.local</code> / <code>admin123</code>)
-          to manage videos, users, series, and analytics.
+          Sign in with your Admin account to manage videos, users, series, and analytics.
         </p>
         <Link
           href="/login"
@@ -426,11 +425,10 @@ export default function AdminDashboardPage() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex shrink-0 items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  activeTab === item.id
+                className={`flex shrink-0 items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${activeTab === item.id
                     ? "bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-600/20"
                     : "text-zinc-300 hover:bg-zinc-800/80 hover:text-white"
-                }`}
+                  }`}
               >
                 <span className="flex items-center gap-2.5">
                   {item.icon}
@@ -438,11 +436,10 @@ export default function AdminDashboardPage() {
                 </span>
                 {item.badge !== undefined && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      activeTab === item.id
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${activeTab === item.id
                         ? "bg-white/20 text-white"
                         : "bg-zinc-800 text-zinc-400"
-                    }`}
+                      }`}
                   >
                     {item.badge}
                   </span>
@@ -674,11 +671,10 @@ export default function AdminDashboardPage() {
                         </div>
                       </div>
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                          u.role === "ADMIN"
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${u.role === "ADMIN"
                             ? "bg-fuchsia-500/20 text-fuchsia-300"
                             : "bg-zinc-800 text-zinc-300"
-                        }`}
+                          }`}
                       >
                         {u.role}
                       </span>
@@ -966,11 +962,10 @@ export default function AdminDashboardPage() {
                         <td className="px-4 py-3">
                           <button
                             onClick={() => handleTogglePublish(v)}
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                              v.isPublished
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${v.isPublished
                                 ? "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
                                 : "bg-zinc-800 text-zinc-400 hover:bg-zinc-700"
-                            }`}
+                              }`}
                           >
                             {v.isPublished ? (
                               <>
@@ -1247,11 +1242,10 @@ export default function AdminDashboardPage() {
                         </td>
                         <td className="px-4 py-3">
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                              u.role === "ADMIN"
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${u.role === "ADMIN"
                                 ? "bg-fuchsia-500/20 text-fuchsia-300"
                                 : "bg-zinc-800 text-zinc-300"
-                            }`}
+                              }`}
                           >
                             {u.role}
                           </span>
@@ -1375,7 +1369,7 @@ export default function AdminDashboardPage() {
           onClose={() => setEditingVideo(null)}
           onSaved={(updated) => {
             setVideos((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
-            apiFetch<AdminStats>("/api/admin/stats").then(setStats).catch(() => {});
+            apiFetch<AdminStats>("/api/admin/stats").then(setStats).catch(() => { });
           }}
         />
       )}

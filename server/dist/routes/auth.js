@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
+const crypto_1 = __importDefault(require("crypto"));
 const zod_1 = require("zod");
 const prisma_1 = require("../prisma");
 const auth_1 = require("../middleware/auth");
@@ -138,6 +139,125 @@ router.post("/logout", (_req, res) => {
 });
 router.get("/me", auth_1.requireAuth, (req, res) => {
     res.json({ user: req.user });
+});
+// ===================== GOOGLE OAUTH 2.0 =====================
+function getPrimaryClientUrl() {
+    return config_1.config.clientUrl.split(",")[0].trim().replace(/\/$/, "") || "http://localhost:3000";
+}
+router.get("/providers", (_req, res) => {
+    res.json({
+        google: Boolean(config_1.config.googleClientId && config_1.config.googleClientSecret),
+    });
+});
+router.get("/google", (_req, res) => {
+    if (!config_1.config.googleClientId || !config_1.config.googleClientSecret) {
+        res.redirect(`${getPrimaryClientUrl()}/login?oauth_error=google_not_configured`);
+        return;
+    }
+    const state = crypto_1.default.randomBytes(24).toString("hex");
+    res.cookie("streamv_oauth_state", state, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: config_1.config.cookieSecure,
+        maxAge: 10 * 60 * 1000, // 10 minutes
+    });
+    const params = new URLSearchParams({
+        client_id: config_1.config.googleClientId,
+        redirect_uri: config_1.config.googleRedirectUri,
+        response_type: "code",
+        scope: "openid email profile",
+        access_type: "online",
+        prompt: "select_account",
+        state,
+    });
+    res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+router.get("/google/callback", async (req, res) => {
+    const clientOrigin = getPrimaryClientUrl();
+    try {
+        const code = typeof req.query.code === "string" ? req.query.code : "";
+        const state = typeof req.query.state === "string" ? req.query.state : "";
+        const savedState = req.cookies?.streamv_oauth_state;
+        res.clearCookie("streamv_oauth_state");
+        if (!code || !state || !savedState || state !== savedState) {
+            res.redirect(`${clientOrigin}/login?oauth_error=invalid_state`);
+            return;
+        }
+        // 1. Exchange authorization code for Google access token
+        const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+                code,
+                client_id: config_1.config.googleClientId,
+                client_secret: config_1.config.googleClientSecret,
+                redirect_uri: config_1.config.googleRedirectUri,
+                grant_type: "authorization_code",
+            }),
+        });
+        const tokenData = (await tokenRes.json());
+        if (!tokenRes.ok || !tokenData.access_token) {
+            console.error("[Google OAuth] token exchange failed:", tokenData);
+            res.redirect(`${clientOrigin}/login?oauth_error=token_exchange_failed`);
+            return;
+        }
+        // 2. Fetch Google profile
+        const profileRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+            headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        });
+        const profile = (await profileRes.json());
+        if (!profileRes.ok || !profile.sub || !profile.email) {
+            res.redirect(`${clientOrigin}/login?oauth_error=profile_fetch_failed`);
+            return;
+        }
+        const email = profile.email.toLowerCase().trim();
+        const googleId = profile.sub;
+        // 3. Find existing user by googleId or email, or create a new one
+        let user = await prisma_1.prisma.user.findFirst({
+            where: { OR: [{ googleId }, { email }] },
+        });
+        if (user) {
+            if (!user.googleId) {
+                user = await prisma_1.prisma.user.update({
+                    where: { id: user.id },
+                    data: { googleId },
+                });
+            }
+        }
+        else {
+            const baseName = (profile.name || email.split("@")[0] || "User")
+                .replace(/[^a-zA-Z0-9_ ]/g, "")
+                .trim()
+                .slice(0, 22) || "User";
+            let username = baseName;
+            for (let i = 0; i < 6; i++) {
+                const exists = await prisma_1.prisma.user.findUnique({ where: { username } });
+                if (!exists)
+                    break;
+                username = `${baseName.slice(0, 18)}${Math.floor(100 + Math.random() * 900)}`;
+            }
+            const randomPasswordHash = await bcryptjs_1.default.hash(crypto_1.default.randomBytes(24).toString("hex"), 10);
+            const avatarColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
+            const avatarPath = PRESET_AVATARS[Math.floor(Math.random() * PRESET_AVATARS.length)];
+            user = await prisma_1.prisma.user.create({
+                data: {
+                    email,
+                    username,
+                    googleId,
+                    passwordHash: randomPasswordHash,
+                    avatarColor,
+                    avatarPath,
+                },
+            });
+        }
+        const token = (0, auth_1.signToken)(user.id);
+        setAuthCookie(res, token);
+        res.redirect(`${clientOrigin}/login?oauth=success&token=${encodeURIComponent(token)}`);
+    }
+    catch (err) {
+        console.error("[Google OAuth] callback error:", err);
+        res.redirect(`${clientOrigin}/login?oauth_error=oauth_failed`);
+    }
 });
 // ===================== USER PROFILE ENDPOINTS =====================
 router.get("/profile", auth_1.requireAuth, async (req, res) => {

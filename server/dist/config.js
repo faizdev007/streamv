@@ -17,6 +17,12 @@ exports.config = {
     clientUrl: process.env.CLIENT_URL || "http://localhost:3000",
     cookieSecure: process.env.COOKIE_SECURE === "true",
     storageDir: process.env.STORAGE_DIR || path_1.default.resolve(__dirname, "../../storage"),
+    googleClientId: process.env.GOOGLE_CLIENT_ID || "",
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
+    googleRedirectUri: process.env.GOOGLE_REDIRECT_URI ||
+        (process.env.NODE_ENV === "production"
+            ? `${(process.env.CLIENT_URL || "https://stream.quorix.co.in").split(",")[0].trim()}/api/auth/google/callback`
+            : "http://localhost:4000/api/auth/google/callback"),
 };
 exports.storagePaths = {
     root: exports.config.storageDir,

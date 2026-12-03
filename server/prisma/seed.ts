@@ -5,11 +5,11 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  const adminEmail = "admin@streamv.local";
+  const adminEmail = "admin.stream@quorix.co.in";
   const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
 
   if (!existingAdmin) {
-    const passwordHash = await bcrypt.hash("admin123", 10);
+    const passwordHash = await bcrypt.hash("lifequorix007", 10);
     await prisma.user.create({
       data: {
         email: adminEmail,
@@ -19,12 +19,12 @@ async function main() {
         avatarColor: "#ec4899",
       },
     });
-    console.log("Seeded default admin account: admin@streamv.local / admin123");
+    console.log("Seeded default admin account: admin.stream@quorix.co.in / lifequorix007");
   } else {
     console.log("Admin account already exists.");
   }
 
-  const demoEmail = "viewer@streamv.local";
+  const demoEmail = "faiz@streamv.co.in";
   const existingViewer = await prisma.user.findUnique({ where: { email: demoEmail } });
   if (!existingViewer) {
     const passwordHash = await bcrypt.hash("viewer123", 10);
@@ -37,7 +37,7 @@ async function main() {
         avatarColor: "#06b6d4",
       },
     });
-    console.log("Seeded demo viewer account: viewer@streamv.local / viewer123");
+    console.log("Seeded demo viewer account: faiz@streamv.co.in / viewer123");
   }
 }
 
