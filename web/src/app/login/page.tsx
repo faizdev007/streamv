@@ -62,7 +62,8 @@ function LoginFormContent() {
   };
 
   const handleGoogleLogin = () => {
-    window.location.href = `${API_URL}/auth/google`;
+    console.log(API_URL);
+    window.location.href = `${API_URL}/api/auth/google`;
   };
 
   return (
