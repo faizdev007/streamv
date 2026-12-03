@@ -492,7 +492,7 @@ async function processVideo(videoId: string) {
                 where: { id: videoId },
                 data: { transcodeProgress: overall },
               })
-              .catch(() => {});
+              .catch(() => { });
             emitProgress(videoId, TranscodeStatus.PROCESSING, overall);
           }
         }

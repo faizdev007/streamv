@@ -19,7 +19,6 @@ async function main() {
         avatarColor: "#ec4899",
       },
     });
-    console.log("Seeded default admin account: admin.stream@quorix.co.in / lifequorix007");
   } else {
     console.log("Admin account already exists.");
   }
@@ -37,7 +36,6 @@ async function main() {
         avatarColor: "#06b6d4",
       },
     });
-    console.log("Seeded demo viewer account: faiz@streamv.co.in / viewer123");
   }
 }
 
