@@ -192,7 +192,7 @@ jobs:
             ln -sfn "$BASE/shared/web.env" \
               "$RELEASE/web/.env.production"
           else
-            echo 'NEXT_PUBLIC_API_URL="https://stream.quorix.co.in/api"' \
+            echo 'NEXT_PUBLIC_API_URL="https://stream.quorix.co.in"' \
               > "$RELEASE/web/.env.production"
           fi
 
