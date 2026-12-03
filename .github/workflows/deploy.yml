@@ -233,6 +233,8 @@ jobs:
 
           echo "Database synchronization completed."
 
+          npx prisma migrate deploy
+
       # 9. Build frontend
       - name: Build Frontend
         working-directory: ${{ steps.release.outputs.release }}/web
