@@ -5,7 +5,14 @@ import path from "path";
 import { Server as SocketIOServer } from "socket.io";
 import { TranscodeStatus } from "@prisma/client";
 import { prisma } from "../prisma";
-import { storagePaths } from "../config";
+import { config, storagePaths } from "../config";
+import {
+  assertSufficientDiskSpace,
+  detectNvencSupport,
+  inspectMedia,
+  MediaInspection,
+} from "./ffmpegService";
+import { cacheDel } from "./redis";
 
 interface Rendition {
   label: string;
@@ -19,28 +26,19 @@ interface Rendition {
 
 const ALL_RENDITIONS: Rendition[] = [
   {
-    label: "360p",
-    height: 360,
-    videoBitrate: "800k",
-    maxrate: "856k",
-    bufsize: "1200k",
-    audioBitrate: "96k",
-    bandwidth: 900000,
-  },
-  {
     label: "480p",
     height: 480,
     videoBitrate: "1400k",
-    maxrate: "1498k",
-    bufsize: "2100k",
-    audioBitrate: "128k",
+    maxrate: "1550k",
+    bufsize: "2200k",
+    audioBitrate: config.video.audioBitrate || "96k",
     bandwidth: 1550000,
   },
   {
     label: "720p",
     height: 720,
     videoBitrate: "2800k",
-    maxrate: "2996k",
+    maxrate: "3000k",
     bufsize: "4200k",
     audioBitrate: "128k",
     bandwidth: 3000000,
@@ -51,17 +49,10 @@ const ALL_RENDITIONS: Rendition[] = [
     videoBitrate: "5000k",
     maxrate: "5350k",
     bufsize: "7500k",
-    audioBitrate: "192k",
+    audioBitrate: "128k",
     bandwidth: 5200000,
   },
 ];
-
-interface ProbeResult {
-  durationSec: number;
-  width: number;
-  height: number;
-  hasAudio: boolean;
-}
 
 let ioInstance: SocketIOServer | null = null;
 let isWorkerRunning = false;
@@ -70,7 +61,12 @@ export function setTranscoderSocket(io: SocketIOServer) {
   ioInstance = io;
 }
 
-function emitProgress(videoId: string, status: TranscodeStatus, progress: number, extra?: Record<string, unknown>) {
+function emitProgress(
+  videoId: string,
+  status: TranscodeStatus,
+  progress: number,
+  extra?: Record<string, unknown>
+) {
   if (ioInstance) {
     ioInstance.emit("transcode:update", {
       videoId,
@@ -81,66 +77,25 @@ function emitProgress(videoId: string, status: TranscodeStatus, progress: number
   }
 }
 
-export function probeVideo(filePath: string): Promise<ProbeResult> {
-  return new Promise((resolve, reject) => {
-    const args = [
-      "-v",
-      "quiet",
-      "-print_format",
-      "json",
-      "-show_format",
-      "-show_streams",
-      filePath,
-    ];
-    const proc = spawn("ffprobe", args);
-    let stdout = "";
-    let stderr = "";
-
-    proc.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-    });
-    proc.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
-
-    proc.on("close", (code) => {
-      if (code !== 0) {
-        return reject(new Error(`ffprobe failed (${code}): ${stderr}`));
-      }
-      try {
-        const parsed = JSON.parse(stdout);
-        const videoStream = parsed.streams?.find((s: { codec_type: string }) => s.codec_type === "video");
-        const audioStream = parsed.streams?.find((s: { codec_type: string }) => s.codec_type === "audio");
-        if (!videoStream) {
-          return reject(new Error("No video stream found in uploaded file"));
-        }
-        const durationSec = parseFloat(parsed.format?.duration || videoStream.duration || "0") || 0;
-        const width = Number(videoStream.width) || 1280;
-        const height = Number(videoStream.height) || 720;
-        resolve({
-          durationSec,
-          width,
-          height,
-          hasAudio: Boolean(audioStream),
-        });
-      } catch (err) {
-        reject(err);
-      }
-    });
-  });
-}
-
 function runFfmpegFrame(args: string[], outputPath: string): Promise<boolean> {
   return new Promise((resolve) => {
     const proc = spawn("ffmpeg", args, { stdio: "ignore" });
+    const timer = setTimeout(() => {
+      proc.kill("SIGKILL");
+      resolve(false);
+    }, 30_000);
     proc.on("close", (code) => {
+      clearTimeout(timer);
       try {
         resolve(code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0);
       } catch {
         resolve(false);
       }
     });
-    proc.on("error", () => resolve(false));
+    proc.on("error", () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
   });
 }
 
@@ -153,8 +108,7 @@ export async function generateThumbnail(
   const targetSeek = Math.max(0, Math.floor(seekSec));
   const fallbackSeek = Math.min(5, targetSeek);
 
-  // Attempt 1: Fast keyframe seek at target timestamp (e.g. 15% into video)
-  const ok1 = await runFfmpegFrame(
+  const strategies: string[][] = [
     [
       "-y",
       "-ss",
@@ -173,12 +127,6 @@ export async function generateThumbnail(
       "1",
       outputPath,
     ],
-    outputPath
-  );
-  if (ok1) return;
-
-  // Attempt 2: Accurate output seek (handles VP8/VP9/WebM/MKV with sparse keyframes)
-  const ok2 = await runFfmpegFrame(
     [
       "-y",
       "-i",
@@ -197,12 +145,6 @@ export async function generateThumbnail(
       "1",
       outputPath,
     ],
-    outputPath
-  );
-  if (ok2) return;
-
-  // Attempt 3: Very first decodable frame (guaranteed fallback)
-  const ok3 = await runFfmpegFrame(
     [
       "-y",
       "-i",
@@ -219,11 +161,12 @@ export async function generateThumbnail(
       "1",
       outputPath,
     ],
-    outputPath
-  );
-  if (!ok3) {
-    throw new Error("Thumbnail generation failed across all FFmpeg fallback strategies");
+  ];
+
+  for (const args of strategies) {
+    if (await runFfmpegFrame(args, outputPath)) return;
   }
+  throw new Error("Thumbnail generation failed across all FFmpeg fallback strategies");
 }
 
 export function generatePreviewSprite(
@@ -265,11 +208,17 @@ export function generatePreviewSprite(
 
     const proc = spawn("ffmpeg", args);
     let stderr = "";
+    const timer = setTimeout(() => {
+      proc.kill("SIGKILL");
+      reject(new Error("Preview sprite generation timed out"));
+    }, 180_000);
+
     proc.stderr.on("data", (d) => (stderr += d.toString()));
     proc.on("close", (code) => {
+      clearTimeout(timer);
       if (code === 0 && fs.existsSync(spritePath)) {
         const meta = {
-          spriteUrl: `/media/hls/${videoId}/preview_sprite.jpg`,
+          spriteUrl: `/api/stream/${videoId}/preview_sprite.jpg`,
           interval,
           width,
           height,
@@ -286,52 +235,228 @@ export function generatePreviewSprite(
   });
 }
 
-function transcodeRendition(
+function selectRenditions(sourceHeight: number): Rendition[] {
+  // Never upscale; include 480p, 720p, 1080p up to sourceHeight (or 480p minimum rung for smaller clips)
+  const selected = ALL_RENDITIONS.filter((r) => r.height <= sourceHeight);
+  if (selected.length === 0) {
+    return [ALL_RENDITIONS[0]];
+  }
+  return selected;
+}
+
+/**
+ * Checks if a rendition can skip video re-encoding and use stream copy (-c:v copy).
+ */
+function canStreamCopyVideo(probe: MediaInspection, rung: Rendition): boolean {
+  const heightMatches = Math.abs(probe.height - rung.height) <= 16;
+  const reasonableBitrate = probe.bitrateBps === 0 || probe.bitrateBps <= rung.bandwidth * 1.4;
+  return probe.isH264Compatible && heightMatches && reasonableBitrate;
+}
+
+function runFfmpegJob(
+  args: string[],
+  durationSec: number,
+  onProgress: (ratio: number) => void
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("ffmpeg", args);
+    let stderr = "";
+    const timeoutMs = config.video.processingTimeoutSec * 1000;
+    let timedOut = false;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      proc.kill("SIGTERM");
+      setTimeout(() => {
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // ignore
+        }
+      }, 3000).unref();
+      reject(new Error(`FFmpeg HLS job timed out after ${config.video.processingTimeoutSec}s`));
+    }, timeoutMs);
+
+    proc.stdout.on("data", (chunk) => {
+      const lines = chunk.toString().split("\n");
+      for (const line of lines) {
+        if (line.startsWith("out_time_us=") && durationSec > 0) {
+          const us = parseInt(line.split("=")[1], 10);
+          if (!Number.isNaN(us)) {
+            onProgress(Math.min(1, Math.max(0, us / 1_000_000 / durationSec)));
+          }
+        }
+      }
+    });
+
+    proc.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > 8000) stderr = stderr.slice(-4000);
+    });
+
+    proc.on("close", (code) => {
+      clearTimeout(timer);
+      if (timedOut) return;
+      if (code === 0) {
+        onProgress(1);
+        resolve();
+      } else {
+        reject(new Error(`FFmpeg HLS failed (exit ${code}): ${stderr.slice(-400)}`));
+      }
+    });
+
+    proc.on("error", (err) => {
+      clearTimeout(timer);
+      if (!timedOut) reject(err);
+    });
+  });
+}
+
+/**
+ * Packages a stream-copy compatible rendition with zero video re-encoding
+ * (-c:v copy -c:a copy when audio is AAC, or -c:v copy -c:a aac for incompatible audio).
+ */
+async function packageStreamCopyRendition(
   inputPath: string,
   outDir: string,
-  rendition: Rendition,
-  hasAudio: boolean,
-  durationSec: number,
+  rung: Rendition,
+  probe: MediaInspection,
   keyInfoPath: string,
   onProgress: (ratio: number) => void
-): Promise<{ width: number; height: number }> {
-  return new Promise((resolve, reject) => {
-    fs.mkdirSync(outDir, { recursive: true });
+): Promise<void> {
+  fs.mkdirSync(outDir, { recursive: true });
+  const playlistPath = path.join(outDir, "index.m3u8");
+  const segmentPattern = path.join(outDir, "seg_%04d.ts");
+
+  const audioArgs = !probe.hasAudio
+    ? ["-an"]
+    : probe.isAacCompatible
+      ? ["-c:a", "copy"]
+      : ["-c:a", "aac", "-b:a", rung.audioBitrate, "-ac", "2", "-ar", "48000"];
+
+  const args = [
+    "-y",
+    "-i",
+    inputPath,
+    "-c:v",
+    "copy",
+    ...audioArgs,
+    "-f",
+    "hls",
+    "-hls_time",
+    "4",
+    "-hls_playlist_type",
+    "vod",
+    "-hls_flags",
+    "independent_segments",
+    "-hls_key_info_file",
+    keyInfoPath,
+    "-hls_segment_filename",
+    segmentPattern,
+    "-progress",
+    "pipe:1",
+    "-nostats",
+    playlistPath,
+  ];
+
+  await runFfmpegJob(args, probe.durationSec, onProgress);
+}
+
+/**
+ * Single-decode multi-output FFmpeg filter graph: decodes the source ONCE and encodes
+ * all required HLS renditions in parallel within a single FFmpeg process (NVENC GPU or libx264 CPU).
+ */
+async function transcodeMultiOutputHls(
+  inputPath: string,
+  hlsVideoDir: string,
+  rungs: Rendition[],
+  probe: MediaInspection,
+  keyInfoPath: string,
+  useNvenc: boolean,
+  onProgress: (ratio: number) => void
+): Promise<void> {
+  if (rungs.length === 0) return;
+
+  for (const r of rungs) {
+    fs.mkdirSync(path.join(hlsVideoDir, r.label), { recursive: true });
+  }
+
+  const splitLabels = rungs.map((_, i) => `[v${i}]`).join("");
+  const scaleChains = rungs
+    .map((r, i) => `[v${i}]scale=-2:${Math.min(r.height, probe.height)}:flags=lanczos[v${i}out]`)
+    .join(";");
+  const filterComplex =
+    rungs.length === 1
+      ? `[0:v]scale=-2:${Math.min(rungs[0].height, probe.height)}:flags=lanczos[v0out]`
+      : `[0:v]split=${rungs.length}${splitLabels};${scaleChains}`;
+
+  const args: string[] = ["-y", "-i", inputPath, "-filter_complex", filterComplex];
+
+  for (let i = 0; i < rungs.length; i++) {
+    const r = rungs[i];
+    const outDir = path.join(hlsVideoDir, r.label);
     const playlistPath = path.join(outDir, "index.m3u8");
     const segmentPattern = path.join(outDir, "seg_%04d.ts");
 
-    const args: string[] = [
-      "-y",
-      "-i",
-      inputPath,
-      "-vf",
-      `scale=-2:${rendition.height}:flags=lanczos`,
-      "-c:v",
-      "libx264",
-      "-profile:v",
-      "main",
-      "-crf",
-      "21",
-      "-preset",
-      "veryfast",
-      "-b:v",
-      rendition.videoBitrate,
-      "-maxrate",
-      rendition.maxrate,
-      "-bufsize",
-      rendition.bufsize,
-      "-pix_fmt",
-      "yuv420p",
-      "-g",
-      "48",
-      "-keyint_min",
-      "48",
-      "-sc_threshold",
-      "0",
-    ];
+    args.push("-map", `[v${i}out]`);
+    if (probe.hasAudio) {
+      args.push("-map", "0:a:0");
+    }
 
-    if (hasAudio) {
-      args.push("-c:a", "aac", "-b:a", rendition.audioBitrate, "-ac", "2", "-ar", "48000");
+    if (useNvenc) {
+      args.push(
+        "-c:v",
+        "h264_nvenc",
+        "-preset",
+        "p4",
+        "-rc",
+        "vbr",
+        "-b:v",
+        r.videoBitrate,
+        "-maxrate",
+        r.maxrate,
+        "-bufsize",
+        r.bufsize,
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "48",
+        "-keyint_min",
+        "48"
+      );
+    } else {
+      args.push(
+        "-c:v",
+        "libx264",
+        "-profile:v",
+        "main",
+        "-crf",
+        "21",
+        "-preset",
+        "veryfast",
+        "-b:v",
+        r.videoBitrate,
+        "-maxrate",
+        r.maxrate,
+        "-bufsize",
+        r.bufsize,
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "48",
+        "-keyint_min",
+        "48",
+        "-sc_threshold",
+        "0"
+      );
+    }
+
+    if (probe.hasAudio) {
+      if (probe.isAacCompatible) {
+        args.push("-c:a", "copy");
+      } else {
+        args.push("-c:a", "aac", "-b:a", r.audioBitrate, "-ac", "2", "-ar", "48000");
+      }
     } else {
       args.push("-an");
     }
@@ -349,57 +474,12 @@ function transcodeRendition(
       keyInfoPath,
       "-hls_segment_filename",
       segmentPattern,
-      "-progress",
-      "pipe:1",
-      "-nostats",
       playlistPath
     );
-
-    const proc = spawn("ffmpeg", args);
-    let stderr = "";
-    let actualWidth = Math.round((rendition.height * 16) / 9);
-    if (actualWidth % 2 !== 0) actualWidth += 1;
-
-    proc.stdout.on("data", (chunk) => {
-      const lines = chunk.toString().split("\n");
-      for (const line of lines) {
-        if (line.startsWith("out_time_us=") && durationSec > 0) {
-          const us = parseInt(line.split("=")[1], 10);
-          if (!Number.isNaN(us)) {
-            const sec = us / 1_000_000;
-            onProgress(Math.min(1, Math.max(0, sec / durationSec)));
-          }
-        }
-      }
-    });
-
-    proc.stderr.on("data", (chunk) => {
-      const text = chunk.toString();
-      stderr += text;
-      const match = text.match(/Stream #0:0.*Video:.* (\d+)x(\d+)/);
-      if (match) {
-        actualWidth = parseInt(match[1], 10) || actualWidth;
-      }
-    });
-
-    proc.on("close", (code) => {
-      if (code === 0) {
-        onProgress(1);
-        resolve({ width: actualWidth, height: rendition.height });
-      } else {
-        reject(new Error(`FFmpeg failed for ${rendition.label} (exit ${code}): ${stderr.slice(-400)}`));
-      }
-    });
-  });
-}
-
-function selectRenditions(sourceHeight: number): Rendition[] {
-  // Always generate 360p for low-bandwidth devices, plus every rung <= sourceHeight
-  const selected = ALL_RENDITIONS.filter((r) => r.height <= sourceHeight);
-  if (selected.length === 0) {
-    return [ALL_RENDITIONS[0]];
   }
-  return selected;
+
+  args.push("-progress", "pipe:1", "-nostats");
+  await runFfmpegJob(args, probe.durationSec, onProgress);
 }
 
 async function processVideo(videoId: string) {
@@ -410,9 +490,16 @@ async function processVideo(videoId: string) {
 
   await prisma.video.update({
     where: { id: videoId },
-    data: { status: TranscodeStatus.PROCESSING, transcodeProgress: 2, transcodeError: null },
+    data: {
+      status: TranscodeStatus.PROCESSING,
+      processingStage: "INSPECTING",
+      transcodeProgress: 2,
+      transcodeError: null,
+    },
   });
-  emitProgress(videoId, TranscodeStatus.PROCESSING, 2);
+  emitProgress(videoId, TranscodeStatus.PROCESSING, 2, { processingStage: "INSPECTING" });
+
+  let keyInfoPath: string | null = null;
 
   try {
     const inputPath = video.originalPath;
@@ -420,8 +507,10 @@ async function processVideo(videoId: string) {
       throw new Error(`Uploaded source file not found: ${inputPath}`);
     }
 
-    const probe = await probeVideo(inputPath);
+    const probe = await inspectMedia(inputPath);
+    assertSufficientDiskSpace(storagePaths.hls, Math.max(probe.fileSizeBytes * 2, 100 * 1024 * 1024));
     const renditions = selectRenditions(probe.height);
+    const useNvenc = await detectNvencSupport();
 
     // Generate thumbnail if not already provided
     let thumbnailRelPath = video.thumbnailPath;
@@ -443,13 +532,18 @@ async function processVideo(videoId: string) {
         durationSec: probe.durationSec,
         sourceWidth: probe.width,
         sourceHeight: probe.height,
+        videoCodec: probe.videoCodec,
+        audioCodec: probe.audioCodec,
+        originalFileSize: video.originalFileSize || BigInt(probe.fileSizeBytes),
         thumbnailPath: thumbnailRelPath,
+        processingStage: "GENERATING_HLS",
         transcodeProgress: 5,
       },
     });
     emitProgress(videoId, TranscodeStatus.PROCESSING, 5, {
       durationSec: probe.durationSec,
       thumbnailPath: thumbnailRelPath,
+      processingStage: "GENERATING_HLS",
     });
 
     const hlsVideoDir = path.join(storagePaths.hls, videoId);
@@ -459,59 +553,92 @@ async function processVideo(videoId: string) {
     // Generate per-video AES-128 encryption key so HLS segments cannot be stolen/played externally
     fs.mkdirSync(storagePaths.keys, { recursive: true });
     const keyPath = path.join(storagePaths.keys, `${videoId}.key`);
-    const keyInfoPath = path.join(storagePaths.keys, `${videoId}.keyinfo`);
+    keyInfoPath = path.join(storagePaths.keys, `${videoId}.keyinfo`);
     fs.writeFileSync(keyPath, crypto.randomBytes(16));
     const ivHex = crypto.randomBytes(16).toString("hex");
-    fs.writeFileSync(
-      keyInfoPath,
-      `/api/stream/${videoId}/key\n${keyPath}\n${ivHex}\n`,
-      "utf-8"
-    );
+    fs.writeFileSync(keyInfoPath, `/api/stream/${videoId}/key\n${keyPath}\n${ivHex}\n`, "utf-8");
 
-    const masterLines: string[] = ["#EXTM3U", "#EXT-X-VERSION:3"];
-    const totalRungs = renditions.length;
+    // Partition renditions: avoid unnecessary re-encoding via stream copy where compatible
+    const copyRungs = renditions.filter((r) => canStreamCopyVideo(probe, r));
+    const encodeRungs = renditions.filter((r) => !canStreamCopyVideo(probe, r));
+
     let lastReportedPct = 5;
+    const reportPct = (pct: number) => {
+      const clamped = Math.min(96, Math.max(5, Math.round(pct)));
+      if (clamped >= lastReportedPct + 3 || clamped === 96) {
+        lastReportedPct = clamped;
+        prisma.video
+          .update({ where: { id: videoId }, data: { transcodeProgress: clamped } })
+          .catch(() => {});
+        emitProgress(videoId, TranscodeStatus.PROCESSING, clamped, {
+          processingStage: "GENERATING_HLS",
+        });
+      }
+    };
 
-    for (let i = 0; i < totalRungs; i++) {
-      const rung = renditions[i];
-      const rungDir = path.join(hlsVideoDir, rung.label);
+    const copyWeight = copyRungs.length > 0 && encodeRungs.length > 0 ? 15 : copyRungs.length > 0 ? 90 : 0;
+    const encodeWeight = 90 - copyWeight;
 
-      const dims = await transcodeRendition(
-        inputPath,
-        rungDir,
-        rung,
-        probe.hasAudio,
-        probe.durationSec,
-        keyInfoPath,
-        (ratio) => {
-          const overall = Math.min(98, Math.round(5 + ((i + ratio) / totalRungs) * 93));
-          if (overall >= lastReportedPct + 3 || overall === 98) {
-            lastReportedPct = overall;
-            prisma.video
-              .update({
-                where: { id: videoId },
-                data: { transcodeProgress: overall },
-              })
-              .catch(() => { });
-            emitProgress(videoId, TranscodeStatus.PROCESSING, overall);
-          }
-        }
+    // 1. Stream-copy compatible rendition(s) — zero video re-encoding!
+    for (let i = 0; i < copyRungs.length; i++) {
+      const rung = copyRungs[i];
+      console.log(
+        `[Transcoder] Stream-copying ${rung.label} for ${videoId} (avoiding unnecessary re-encode)`
       );
+      await packageStreamCopyRendition(
+        inputPath,
+        path.join(hlsVideoDir, rung.label),
+        rung,
+        probe,
+        keyInfoPath,
+        (ratio) => reportPct(5 + ((i + ratio) / copyRungs.length) * copyWeight)
+      );
+    }
 
-      const aspectRatio = probe.width / (probe.height || 1);
-      let computedW = Math.round(rung.height * aspectRatio);
-      if (computedW % 2 !== 0) computedW += 1;
-      const resW = computedW || dims.width;
+    // 2. Single-decode multi-output encode for remaining renditions
+    if (encodeRungs.length > 0) {
+      console.log(
+        `[Transcoder] Single-decode multi-output HLS (${encodeRungs.map((r) => r.label).join(", ")}) via ${useNvenc ? "h264_nvenc" : "libx264"}`
+      );
+      await transcodeMultiOutputHls(
+        inputPath,
+        hlsVideoDir,
+        encodeRungs,
+        probe,
+        keyInfoPath,
+        useNvenc,
+        (ratio) => reportPct(5 + copyWeight + ratio * encodeWeight)
+      );
+    }
 
+    // Write master.m3u8 in ascending bandwidth order
+    const masterLines: string[] = ["#EXTM3U", "#EXT-X-VERSION:3"];
+    const aspectRatio = probe.width / (probe.height || 1);
+    for (const rung of renditions) {
+      const outH = Math.min(rung.height, probe.height);
+      let outW = Math.round(outH * aspectRatio);
+      if (outW % 2 !== 0) outW += 1;
       masterLines.push(
-        `#EXT-X-STREAM-INF:BANDWIDTH=${rung.bandwidth},RESOLUTION=${resW}x${rung.height},NAME="${rung.label}"`
+        `#EXT-X-STREAM-INF:BANDWIDTH=${rung.bandwidth},RESOLUTION=${outW}x${outH},NAME="${rung.label}"`
       );
       masterLines.push(`${rung.label}/index.m3u8`);
     }
 
     const masterPath = path.join(hlsVideoDir, "master.m3u8");
     fs.writeFileSync(masterPath, masterLines.join("\n") + "\n", "utf-8");
-    try { fs.unlinkSync(keyInfoPath); } catch { /* ignore */ }
+    try {
+      fs.unlinkSync(keyInfoPath);
+    } catch {
+      // ignore
+    }
+
+    await prisma.video.update({
+      where: { id: videoId },
+      data: { processingStage: "GENERATING_SPRITE", transcodeProgress: 97 },
+    });
+    emitProgress(videoId, TranscodeStatus.PROCESSING, 97, {
+      processingStage: "GENERATING_SPRITE",
+    });
 
     try {
       await generatePreviewSprite(inputPath, hlsVideoDir, videoId, probe.durationSec);
@@ -528,28 +655,42 @@ async function processVideo(videoId: string) {
         hlsMasterPath: hlsMasterRel,
         availableQualities: qualities,
         status: TranscodeStatus.READY,
+        processingStage: "READY",
         transcodeProgress: 100,
         transcodeError: null,
       },
     });
+    await cacheDel("featured_catalog");
 
     emitProgress(videoId, TranscodeStatus.READY, 100, {
       hlsMasterPath: hlsMasterRel,
       availableQualities: qualities,
       thumbnailPath: thumbnailRelPath,
+      processingStage: "READY",
     });
     console.log(`[Transcoder] Finished video ${videoId} (${qualities.join(", ")})`);
   } catch (err) {
+    if (keyInfoPath && fs.existsSync(keyInfoPath)) {
+      try {
+        fs.unlinkSync(keyInfoPath);
+      } catch {
+        // ignore
+      }
+    }
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[Transcoder] Error for ${videoId}:`, message);
     await prisma.video.update({
       where: { id: videoId },
       data: {
         status: TranscodeStatus.FAILED,
+        processingStage: "FAILED",
         transcodeError: message.slice(0, 1000),
       },
     });
-    emitProgress(videoId, TranscodeStatus.FAILED, 0, { transcodeError: message.slice(0, 500) });
+    emitProgress(videoId, TranscodeStatus.FAILED, 0, {
+      processingStage: "FAILED",
+      transcodeError: message.slice(0, 500),
+    });
   }
 }
 
@@ -578,10 +719,12 @@ export function triggerTranscodeWorker() {
 }
 
 export async function recoverPendingTranscodes() {
+  await detectNvencSupport();
+
   // Reset any interrupted PROCESSING jobs back to QUEUED on startup
   await prisma.video.updateMany({
     where: { status: TranscodeStatus.PROCESSING },
-    data: { status: TranscodeStatus.QUEUED, transcodeProgress: 0 },
+    data: { status: TranscodeStatus.QUEUED, processingStage: "QUEUED", transcodeProgress: 0 },
   });
   triggerTranscodeWorker();
 

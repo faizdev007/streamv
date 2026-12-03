@@ -14,8 +14,15 @@ import partyRoutes from "./routes/parties";
 import adminRoutes from "./routes/admin";
 import streamRoutes from "./routes/stream";
 import commentRoutes from "./routes/comments";
+import uploadRoutes, { cleanupExpiredUploads } from "./routes/uploads";
+import { detectNvencSupport } from "./services/ffmpegService";
 import { registerWatchPartySockets } from "./services/watchParty";
 import { recoverPendingTranscodes, setTranscoderSocket } from "./services/transcoder";
+
+// Serialize Prisma BigInt columns safely to JSON numbers
+(BigInt.prototype as unknown as { toJSON: () => number }).toJSON = function () {
+  return Number(this);
+};
 
 ensureStorageDirs();
 initRedis();
@@ -100,9 +107,11 @@ app.get("/api/health", async (_req, res) => {
 
 const authLimiter = createRateLimiter({ prefix: "auth", windowSec: 60, max: 30 });
 const streamLimiter = createRateLimiter({ prefix: "stream", windowSec: 60, max: 600 });
+const uploadLimiter = createRateLimiter({ prefix: "upload", windowSec: 60, max: 300 });
 
 app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/stream", streamLimiter, streamRoutes);
+app.use("/api/admin/uploads", uploadLimiter, uploadRoutes);
 app.use("/api/videos", videoRoutes);
 app.use("/api/library", libraryRoutes);
 app.use("/api/parties", partyRoutes);
@@ -113,6 +122,11 @@ server.listen(config.port, () => {
   console.log(
     `StreamV API & Watch Party server running on http://localhost:${config.port} (${config.nodeEnv})`
   );
+  detectNvencSupport().catch(() => {});
+  cleanupExpiredUploads().catch((err) => console.warn("[Uploads] startup cleanup warning:", err));
+  setInterval(() => {
+    cleanupExpiredUploads().catch(() => {});
+  }, 30 * 60 * 1000).unref();
   recoverPendingTranscodes().catch((err) => {
     console.error("Failed to recover pending transcodes:", err);
   });

@@ -29,6 +29,7 @@ import {
 import { API_URL, apiFetch, formatDuration, mediaUrl, Video } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import { EditVideoModal } from "@/components/admin/EditVideoModal";
+import { ChunkedUploader } from "@/components/admin/ChunkedUploader";
 
 type AdminTab = "overview" | "upload" | "videos" | "series" | "users" | "parties";
 
@@ -122,22 +123,6 @@ export default function AdminDashboardPage() {
   // Edit Video Modal
   const [editingVideo, setEditingVideo] = useState<Video | null>(null);
 
-  // Upload Form State
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [type, setType] = useState<"MOVIE" | "SHORT_CLIP" | "EPISODE">("MOVIE");
-  const [genres, setGenres] = useState("Action, Sci-Fi");
-  const [tags, setTags] = useState("");
-  const [releaseYear, setReleaseYear] = useState(String(new Date().getFullYear()));
-  const [seriesId, setSeriesId] = useState("");
-  const [seasonNumber, setSeasonNumber] = useState("1");
-  const [episodeNumber, setEpisodeNumber] = useState("1");
-  const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [thumbFile, setThumbFile] = useState<File | null>(null);
-  const [uploadPct, setUploadPct] = useState<number | null>(null);
-  const [uploadError, setUploadError] = useState("");
-  const [uploadSuccess, setUploadSuccess] = useState("");
-
   // Series Form State
   const [newSeriesTitle, setNewSeriesTitle] = useState("");
   const [newSeriesDesc, setNewSeriesDesc] = useState("");
@@ -195,70 +180,6 @@ export default function AdminDashboardPage() {
     };
   }, [user, loadAll]);
 
-  const handleUpload = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!videoFile) {
-      setUploadError("Please select a video file (.mp4, .mkv, .mov, .webm)");
-      return;
-    }
-    setUploadError("");
-    setUploadSuccess("");
-    setUploadPct(0);
-
-    const formData = new FormData();
-    formData.append("video", videoFile);
-    if (thumbFile) formData.append("thumbnail", thumbFile);
-    formData.append("title", title || videoFile.name);
-    formData.append("description", description);
-    formData.append("type", type);
-    formData.append("genres", genres);
-    formData.append("tags", tags);
-    if (releaseYear) formData.append("releaseYear", releaseYear);
-    if (type === "EPISODE" && seriesId) {
-      formData.append("seriesId", seriesId);
-      formData.append("seasonNumber", seasonNumber);
-      formData.append("episodeNumber", episodeNumber);
-    }
-
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API_URL}/api/admin/videos/upload`);
-    xhr.withCredentials = true;
-    const token = localStorage.getItem("streamv_token");
-    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable) {
-        setUploadPct(Math.round((ev.loaded / ev.total) * 100));
-      }
-    };
-
-    xhr.onload = () => {
-      setUploadPct(null);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        setTitle("");
-        setDescription("");
-        setVideoFile(null);
-        setThumbFile(null);
-        setUploadSuccess("Video uploaded! FFmpeg adaptive bitrate transcoding has started.");
-        loadAll();
-      } else {
-        try {
-          const parsed = JSON.parse(xhr.responseText);
-          setUploadError(parsed.error || "Upload failed");
-        } catch {
-          setUploadError("Upload failed");
-        }
-      }
-    };
-
-    xhr.onerror = () => {
-      setUploadPct(null);
-      setUploadError("Network error while uploading");
-    };
-
-    xhr.send(formData);
-  };
-
   const handleTogglePublish = async (v: Video) => {
     const res = await apiFetch<{ video: Video }>(`/api/admin/videos/${v.id}`, {
       method: "PATCH",
@@ -293,7 +214,6 @@ export default function AdminDashboardPage() {
         }),
       });
       setSeriesList((prev) => [res.series, ...prev]);
-      setSeriesId(res.series.id);
       setNewSeriesTitle("");
       setNewSeriesDesc("");
       loadAll();
@@ -688,192 +608,7 @@ export default function AdminDashboardPage() {
 
         {/* ================= UPLOAD TAB ================= */}
         {activeTab === "upload" && (
-          <form
-            onSubmit={handleUpload}
-            className="space-y-5 rounded-3xl border border-zinc-800 bg-zinc-900/60 p-6"
-          >
-            <div>
-              <h1 className="text-xl font-extrabold text-white">Upload Video</h1>
-              <p className="text-xs text-zinc-400">
-                FFmpeg automatically generates adaptive HLS bitrates (360p, 480p, 720p, 1080p) and a
-                thumbnail in the background.
-              </p>
-            </div>
-
-            {uploadError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
-                {uploadError}
-              </div>
-            )}
-            {uploadSuccess && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
-                {uploadSuccess}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Cyber Samurai: Neon Dawn"
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-300">Category</label>
-                  <select
-                    value={type}
-                    onChange={(e) => setType(e.target.value as "MOVIE" | "SHORT_CLIP" | "EPISODE")}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
-                  >
-                    <option value="MOVIE">Movie</option>
-                    <option value="SHORT_CLIP">Short Clip</option>
-                    <option value="EPISODE">Series Episode</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-300">Release Year</label>
-                  <input
-                    type="number"
-                    value={releaseYear}
-                    onChange={(e) => setReleaseYear(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
-                  />
-                </div>
-              </div>
-
-              <div className="md:col-span-2">
-                <label className="mb-1 block text-xs font-medium text-zinc-300">Description</label>
-                <textarea
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Synopsis or notes about this video..."
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Genres (comma separated)
-                </label>
-                <input
-                  type="text"
-                  value={genres}
-                  onChange={(e) => setGenres(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Tags (comma separated)
-                </label>
-                <input
-                  type="text"
-                  value={tags}
-                  onChange={(e) => setTags(e.target.value)}
-                  placeholder="action, hd, thriller, comedy"
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
-                />
-              </div>
-
-              {type === "EPISODE" && (
-                <div className="grid grid-cols-1 gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4 md:col-span-2 md:grid-cols-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-300">Series</label>
-                    <select
-                      value={seriesId}
-                      onChange={(e) => setSeriesId(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white"
-                    >
-                      <option value="">Select series...</option>
-                      {seriesList.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-300">Season #</label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={seasonNumber}
-                      onChange={(e) => setSeasonNumber(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-300">Episode #</label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={episodeNumber}
-                      onChange={(e) => setEpisodeNumber(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Video File * (MP4, MKV, MOV, WebM — up to 4GB)
-                </label>
-                <input
-                  type="file"
-                  accept="video/*"
-                  onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:bg-fuchsia-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Custom Thumbnail (Optional)
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setThumbFile(e.target.files?.[0] || null)}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-zinc-200"
-                />
-              </div>
-            </div>
-
-            {uploadPct !== null && (
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs text-fuchsia-300">
-                  <span>Uploading source video...</span>
-                  <span>{uploadPct}%</span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-zinc-800">
-                  <div
-                    className="h-full bg-fuchsia-500 transition-all"
-                    style={{ width: `${uploadPct}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={uploadPct !== null}
-              className="inline-flex items-center gap-2 rounded-xl bg-fuchsia-600 px-6 py-2.5 text-sm font-bold text-white shadow-lg shadow-fuchsia-600/20 transition hover:bg-fuchsia-500 disabled:opacity-50"
-            >
-              <Upload className="h-4 w-4" />
-              {uploadPct !== null ? "Uploading..." : "Upload & Transcode Multi-Bitrate HLS"}
-            </button>
-          </form>
+          <ChunkedUploader seriesList={seriesList} onUploadComplete={loadAll} />
         )}
 
         {/* ================= MANAGE VIDEOS TAB ================= */}

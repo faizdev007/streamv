@@ -25,6 +25,16 @@ enum TranscodeStatus {
   FAILED
 }
 
+enum UploadSessionStatus {
+  INITIATED
+  UPLOADING
+  ASSEMBLING
+  COMPLETED
+  CANCELLED
+  FAILED
+  EXPIRED
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -45,6 +55,7 @@ model User {
   partyMessages  WatchPartyMessage[]
   comments       Comment[]
   commentLikes   CommentLike[]
+  uploadSessions UploadSession[]
 }
 
 model Series {
@@ -82,6 +93,11 @@ model Video {
   status             TranscodeStatus @default(QUEUED)
   transcodeProgress  Int             @default(0)
   transcodeError     String?
+  processingStage    String?
+  originalFileSize   BigInt?
+  processedFileSize  BigInt?
+  videoCodec         String?
+  audioCodec         String?
   views              Int             @default(0)
   isPublished        Boolean         @default(true)
   uploadedById       String?
@@ -188,4 +204,30 @@ model CommentLike {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([commentId, userId])
+}
+
+model UploadSession {
+  id                 String              @id @default(cuid())
+  userId             String
+  originalFilename   String
+  mimeType           String
+  originalFileSize   BigInt
+  compressedFileSize BigInt?
+  uploadedBytes      BigInt              @default(0)
+  chunkSize          Int
+  totalChunks        Int
+  receivedChunks     Int[]               @default([])
+  status             UploadSessionStatus @default(INITIATED)
+  tempDir            String
+  metadataJson       String              @default("{}")
+  videoId            String?
+  errorMessage       String?
+  expiresAt          DateTime
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([expiresAt, status])
 }
